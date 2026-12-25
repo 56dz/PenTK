@@ -1,0 +1,1504 @@
+// Douyin Web API client (QuickJS 20200705 compatible, NO BigInt, NO node:crypto, NO Buffer, NO URL).
+// Ported from 56dz/DouyinAPI/douyin-api.mjs.
+import {
+  UA_DEFAULT,
+  APP_ID,
+  WEBSIGN_PATHS,
+  buildSignedQuery,
+  serializeQuery,
+  webSignQuery,
+  passportEncrypt,
+  todayNoonTs,
+  passportAidSign,
+  passportSign,
+  generateSVWebId,
+  generateMsToken,
+  generatePassportCookieUids,
+  randomHex
+} from './sign.js';
+import { md5Hex } from './md5.js';
+import {
+  pbInt,
+  pbBytes,
+  pbStr,
+  varintEncodeStr,
+  buildImEnvelope,
+  parseProto,
+  parseImResponse,
+  parseOneMessage,
+  firstField,
+  asList,
+  strField,
+  numField,
+  idField
+} from './protobuf.js';
+import { dyHttpRequest, parseUrl } from './http.js';
+import { concatBytes } from './utf8.js';
+
+export { UA_DEFAULT, APP_ID };
+
+export function parseCookieString(s) {
+  const out = {};
+  const parts = String(s || '').split(';');
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    const eq = part.indexOf('=');
+    if (eq > 0) {
+      const k = part.slice(0, eq).trim();
+      const v = part.slice(eq + 1).trim();
+      if (k) out[k] = v;
+    }
+  }
+  return out;
+}
+
+export class CookieJar {
+  constructor(initial) {
+    if (typeof initial === 'string') {
+      this.map = parseCookieString(initial);
+    } else if (initial && typeof initial === 'object') {
+      this.map = Object.assign({}, initial);
+    } else {
+      this.map = {};
+    }
+  }
+  get(name) { return this.map[name]; }
+  set(name, value) { if (name) this.map[name] = String(value); }
+  clear() { this.map = {}; }
+  absorb(res) {
+    if (!res) return;
+    const setCookies = Array.isArray(res.setCookies) ? res.setCookies : [];
+    for (let i = 0; i < setCookies.length; i++) {
+      const first = String(setCookies[i]).split(';')[0];
+      const eq = first.indexOf('=');
+      if (eq > 0) {
+        const k = first.slice(0, eq).trim();
+        const v = first.slice(eq + 1).trim();
+        if (k) this.map[k] = v;
+      }
+    }
+    const hm = res.headersMap || {};
+    if (hm['x-ms-token']) this.map.msToken = hm['x-ms-token'];
+    if (hm['x-tt-passport-mfa-token']) this.map.passport_mfa_token = hm['x-tt-passport-mfa-token'];
+  }
+  toString() {
+    const keys = Object.keys(this.map);
+    const parts = [];
+    for (let i = 0; i < keys.length; i++) {
+      parts.push(keys[i] + '=' + this.map[keys[i]]);
+    }
+    return parts.join('; ');
+  }
+  toJSON() {
+    return Object.assign({}, this.map);
+  }
+  get uifid() {
+    return this.map.UIFID || this.map.UIFID_TEMP || '';
+  }
+  hasSession() {
+    return !!(this.map.sessionid || this.map.sessionid_ss);
+  }
+}
+
+const BASE_COMMON = {
+  device_platform: 'webapp',
+  aid: APP_ID,
+  channel: 'channel_pc_web',
+  update_version_code: '170400',
+  pc_client_type: '1',
+  pc_libra_divert: 'Windows',
+  support_h265: '0',
+  support_dash: '0',
+  version_code: '170400',
+  version_name: '17.4.0',
+  cookie_enabled: 'true',
+  screen_width: '1920',
+  screen_height: '1080',
+  browser_language: 'zh-CN',
+  browser_platform: 'Win32',
+  browser_name: 'Chrome',
+  browser_version: '159.0.0.0',
+  browser_online: 'true',
+  engine_name: 'Blink',
+  engine_version: '159.0.0.0',
+  os_name: 'Windows',
+  os_version: '10',
+  cpu_core_num: '8',
+  device_memory: '8',
+  platform: 'PC',
+  downlink: '10',
+  effective_type: '4g',
+  round_trip_time: '50'
+};
+
+export class DouyinApiError extends Error {
+  constructor(message, status, body) {
+    super(message);
+    this.name = 'DouyinApiError';
+    this.status = status || 0;
+    this.body = body || '';
+  }
+}
+
+function safeJsonParse(text) {
+  try {
+    return { ok: true, data: JSON.parse(text) };
+  } catch (e) {
+    return { ok: false, data: null };
+  }
+}
+
+export class DouyinClient {
+  constructor(options) {
+    const o = options || {};
+    this.ua = o.userAgent || UA_DEFAULT;
+    this.jar = o.cookies instanceof CookieJar ? o.cookies : new CookieJar(o.cookies || {});
+    this.common = Object.assign({}, BASE_COMMON, o.commonOverrides || {});
+    this.verifyPortrait = '';
+    this.bizTraceId = '';
+    this.webid = this.jar.get('webid') || '';
+    this.selfUid = '';
+    this.qrToken = '';
+    this.lastRiskData = null;
+    this.bootstrapped = false;
+  }
+
+  loadCookies(cookies) {
+    const incoming = cookies instanceof CookieJar
+      ? cookies.map
+      : (typeof cookies === 'string' ? parseCookieString(cookies) : (cookies || {}));
+    const keys = Object.keys(incoming);
+    for (let i = 0; i < keys.length; i++) {
+      this.jar.set(keys[i], incoming[keys[i]]);
+    }
+    if (incoming.webid) this.webid = String(incoming.webid);
+    return this;
+  }
+
+  exportCookies() {
+    return this.jar.toJSON();
+  }
+
+  isLoggedIn() {
+    return this.jar.hasSession();
+  }
+
+  logout() {
+    this.jar.clear();
+    this.webid = '';
+    this.selfUid = '';
+    this.qrToken = '';
+    this.verifyPortrait = '';
+    this.bizTraceId = '';
+    this.bootstrapped = false;
+  }
+
+  commonParams(extra, opts) {
+    const o = opts || {};
+    const includeUifid = o.includeUifid !== false;
+    const supportH265 = o.supportH265 !== undefined ? String(o.supportH265) : '0';
+    let fp = this.jar.get('s_v_web_id');
+    if (!fp) {
+      fp = generateSVWebId();
+      this.jar.set('s_v_web_id', fp);
+    }
+    const p = Object.assign({}, this.common, extra || {}, {
+      support_h265: supportH265,
+      support_dash: '0'
+    });
+    const wid = (extra && extra.webid) || this.webid || this.jar.get('webid');
+    if (wid) p.webid = wid;
+    if (includeUifid && this.jar.uifid) p.uifid = this.jar.uifid;
+    p.verifyFp = fp;
+    p.fp = fp;
+    p.msToken = this.jar.get('msToken') || '';
+    return p;
+  }
+
+  async request(method, urlStr, opts) {
+    const o = opts || {};
+    const parsed = parseUrl(urlStr);
+    const reqHost = o.host || parsed.hostname;
+    let queryStr = '';
+    if (o.params) {
+      queryStr = buildSignedQuery(o.params, this.ua, { body: o.form || null, host: reqHost });
+    } else {
+      queryStr = parsed.rawQuery || '';
+    }
+
+    let payload = o.bodyRaw !== undefined ? o.bodyRaw : null;
+    if (payload === null) {
+      if (o.form) {
+        payload = typeof o.form === 'string' ? o.form : serializeQuery(o.form);
+      } else if (o.formString !== undefined && o.formString !== null) {
+        payload = o.formString;
+      }
+    }
+
+    if (o.websign || WEBSIGN_PATHS[parsed.pathname]) {
+      const uid = o.params ? (o.params.uifid || this.jar.uifid) : this.jar.uifid;
+      queryStr = webSignQuery(queryStr, uid);
+    }
+
+    const fullUrl = parsed.protocol + '//' + parsed.host + parsed.pathname + (queryStr ? '?' + queryStr : '');
+    const h = Object.assign({
+      'User-Agent': this.ua,
+      'Cookie': this.jar.toString(),
+      'Referer': o.referer || 'https://www.douyin.com/'
+    }, o.headers || {});
+    if (this.jar.uifid && !h.uifid && !h.UIFID) h.uifid = this.jar.uifid;
+    if (o.form || (o.formString !== undefined && o.formString !== null)) {
+      const hasCt = Object.keys(h).some(function (k) { return k.toLowerCase() === 'content-type'; });
+      if (!hasCt) h['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8';
+    }
+
+    const res = await dyHttpRequest({
+      method: method,
+      url: fullUrl,
+      headers: h,
+      body: payload,
+      timeoutMs: o.timeoutMs || 20000,
+      binaryResp: !!o.binaryResp
+    });
+    this.jar.absorb(res);
+    const hm = res.headersMap || {};
+    const riskHeader = hm['bdturing-verify'] || hm['x-vc-bdturing-parameters'];
+    if (riskHeader) this.lastRiskData = riskHeader;
+    return res;
+  }
+
+  async ensureUifid(force) {
+    if (!force && this.jar.uifid) return this.jar.uifid;
+    try {
+      await this.request('POST', 'https://live.douyin.com/', {
+        host: 'live.douyin.com',
+        referer: 'https://live.douyin.com/',
+        bodyRaw: '',
+        timeoutMs: 10000
+      });
+    } catch (e) { /* try GET fallback below */ }
+    if (!this.jar.uifid) {
+      try {
+        await this.request('GET', 'https://live.douyin.com/', {
+          host: 'live.douyin.com',
+          referer: 'https://live.douyin.com/',
+          headers: { 'Accept': 'text/html,*/*' },
+          timeoutMs: 12000
+        });
+      } catch (e) { /* non-fatal */ }
+    }
+    return this.jar.uifid;
+  }
+
+  async getJson(path, params, opts) {
+    const o = opts || {};
+    const host = o.host || 'www.douyin.com';
+    const needWebSign = !!(o.websign || WEBSIGN_PATHS[path]);
+    let reqParams = params;
+    if (needWebSign && !this.jar.uifid) {
+      await this.ensureUifid(false);
+    }
+    if (needWebSign && reqParams && !reqParams.uifid && this.jar.uifid) {
+      reqParams = Object.assign({}, reqParams, { uifid: this.jar.uifid });
+    }
+    let res = await this.request('GET', 'https://' + host + path, {
+      params: reqParams,
+      websign: needWebSign,
+      referer: o.referer || 'https://www.douyin.com/',
+      host: host,
+      headers: o.extraHeaders || {}
+    });
+    if (needWebSign && res.status === 403) {
+      await this.ensureUifid(true);
+      if (this.jar.uifid) {
+        const retryParams = reqParams ? Object.assign({}, reqParams, { uifid: this.jar.uifid }) : reqParams;
+        res = await this.request('GET', 'https://' + host + path, {
+          params: retryParams,
+          websign: needWebSign,
+          referer: o.referer || 'https://www.douyin.com/',
+          host: host,
+          headers: o.extraHeaders || {}
+        });
+      }
+    }
+    const parsed = safeJsonParse(res.body);
+    if (!parsed.ok) {
+      throw new DouyinApiError('接口返回非JSON (HTTP ' + res.status + ', len=' + (res.body ? res.body.length : 0) + ')', res.status, String(res.body || '').slice(0, 120));
+    }
+    return parsed.data;
+  }
+
+  async postForm(path, queryParams, formData, opts) {
+    const o = opts || {};
+    const host = o.host || 'www.douyin.com';
+    const needWebSign = !!(o.websign || WEBSIGN_PATHS[path]);
+    let reqParams = queryParams;
+    if (needWebSign && !this.jar.uifid) {
+      await this.ensureUifid(false);
+    }
+    if (needWebSign && reqParams && !reqParams.uifid && this.jar.uifid) {
+      reqParams = Object.assign({}, reqParams, { uifid: this.jar.uifid });
+    }
+    const h = Object.assign({
+      'Origin': 'https://' + host,
+      'x-secsdk-csrf-token': 'DOWNGRADE'
+    }, o.headers || {});
+    if (o.passportMode) Object.assign(h, this.passportHeaders(path, true));
+    let res = await this.request('POST', 'https://' + host + path, {
+      params: reqParams,
+      form: formData,
+      websign: needWebSign,
+      referer: o.referer || 'https://www.douyin.com/',
+      host: host,
+      headers: h
+    });
+    if (needWebSign && res.status === 403) {
+      await this.ensureUifid(true);
+      if (this.jar.uifid) {
+        const retryParams = reqParams ? Object.assign({}, reqParams, { uifid: this.jar.uifid }) : reqParams;
+        res = await this.request('POST', 'https://' + host + path, {
+          params: retryParams,
+          form: formData,
+          websign: needWebSign,
+          referer: o.referer || 'https://www.douyin.com/',
+          host: host,
+          headers: h
+        });
+      }
+    }
+    const parsed = safeJsonParse(res.body);
+    if (!parsed.ok) {
+      throw new DouyinApiError('POST返回非JSON (HTTP ' + res.status + ')', res.status, String(res.body || '').slice(0, 120));
+    }
+    return { data: parsed.data, res: res };
+  }
+
+  async bootstrap(force) {
+    if (this.bootstrapped && !force && this.jar.get('ttwid') && this.jar.uifid) return this;
+    if (!this.jar.get('msToken')) this.jar.set('msToken', generateMsToken());
+    if (!this.jar.get('s_v_web_id')) this.jar.set('s_v_web_id', generateSVWebId());
+    if (!this.jar.get('ttwid')) {
+      const r = await dyHttpRequest({
+        method: 'POST',
+        url: 'https://ttwid.bytedance.com/ttwid/union/register/',
+        headers: {
+          'User-Agent': this.ua,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          region: 'cn',
+          aid: 1768,
+          needFid: false,
+          service: 'www.douyin.com',
+          migrate_info: { ticket: '', source: 'node' },
+          cbUrlProtocol: 'https',
+          union: true
+        }),
+        timeoutMs: 15000
+      });
+      this.jar.absorb(r);
+    }
+    try {
+      await this.request('GET', 'https://www.douyin.com/jingxuan', {
+        referer: 'https://www.douyin.com/',
+        timeoutMs: 12000
+      });
+    } catch (e) { /* non-fatal warmup */ }
+    try {
+      const q = buildSignedQuery(this.commonParams(), this.ua, { host: 'www.douyin.com' });
+      const res = await this.request('GET', 'https://www.douyin.com/aweme/v1/web/query/user/?' + q, {
+        referer: 'https://www.douyin.com/jingxuan',
+        timeoutMs: 12000
+      });
+      const parsed = safeJsonParse(res.body);
+      if (parsed.ok && parsed.data && parsed.data.id) {
+        this.webid = String(parsed.data.id);
+        this.jar.set('webid', this.webid);
+      }
+    } catch (e) { /* non-fatal */ }
+    try {
+      await this.ensureUifid(!!force);
+    } catch (e) { /* non-fatal */ }
+    this.bootstrapped = true;
+    return this;
+  }
+
+  /* ---------------- Passport / QR Login / SMS MFA ---------------- */
+  initPassportState() {
+    if (!this.verifyPortrait) {
+      const u = generatePassportCookieUids();
+      this.verifyPortrait = this.jar.get('x_tt_verify_portrait') || u.verifyPortrait;
+      this.bizTraceId = u.bizTraceId;
+    }
+  }
+
+  passportCommonQuery(opts) {
+    const o = opts || {};
+    this.initPassportState();
+    const jssdkVersion = o.jssdkVersion || '3.4.25';
+    const jssdkType = o.jssdkType || 'normal';
+    const pVerReal = o.pVerReal || '0';
+    const devicePlatform = o.devicePlatform || 'web_app';
+    let fp = this.jar.get('s_v_web_id');
+    if (!fp) {
+      fp = generateSVWebId();
+      this.jar.set('s_v_web_id', fp);
+    }
+    const q = {
+      passport_jssdk_version: jssdkVersion,
+      passport_jssdk_type: jssdkType,
+      is_from_ttaccountsdk: '1',
+      aid: APP_ID,
+      language: 'zh',
+      account_app_language: 'zh-CN',
+      ts: String(todayNoonTs()),
+      is_from_iesaccountsaas: '1',
+      p_ui: '2.4.28',
+      p_ca: '4.0.26',
+      p_ca_real: '1.0.0.1138',
+      fp: fp,
+      verifyFp: fp,
+      account_sdk_source: 'web',
+      account_sdk_source_info: passportEncrypt(JSON.stringify({
+        hardwareConcurrency: 8,
+        deviceMemory: 8,
+        screenWidth: 1920,
+        screenHeight: 1080,
+        devicePixelRatio: 1,
+        os: 'Windows NT 10.0',
+        browser: 'Chrome',
+        browserVersion: '159.0.0.0'
+      })),
+      p_js_v: jssdkVersion,
+      p_js_t: jssdkType === 'lite' ? 'lite' : 'pro',
+      p_zt: '3.3.44-beta.0',
+      p_ver: '1.1.4-beta.5',
+      p_ver_real: pVerReal,
+      request_host: 'https://www.douyin.com',
+      p_bd: '1.0.1.19-fix.01',
+      p_ts: String(Date.now()),
+      p_no: randomHex(32),
+      biz_trace_id: this.bizTraceId,
+      device_platform: devicePlatform
+    };
+    if (o.extra) Object.assign(q, o.extra);
+    return q;
+  }
+
+  passportHeaders(pathname, includeAidSign) {
+    const csrf = this.jar.get('passport_csrf_token') || this.jar.get('passport_csrf_token_default') || '';
+    const h = {
+      'web-sdk-version': '1',
+      'x-tt-passport-csrf-token': csrf,
+      'x-tt-passport-trace-id': this.bizTraceId,
+      'x-tt-passport-verify-portrait': this.verifyPortrait
+    };
+    if (includeAidSign !== false) h['x-tt-passport-aid-sign'] = passportAidSign(pathname);
+    return h;
+  }
+
+  async getQrCode() {
+    if (!this.jar.get('ttwid')) await this.bootstrap();
+    const pathname = '/passport/web/get_qrcode/';
+    const baseQ = this.passportCommonQuery({
+      extra: {
+        next: 'https://www.douyin.com',
+        need_short_url: 'true',
+        need_logo: 'false',
+        is_new_login: '1'
+      }
+    });
+    const signed = passportSign(baseQ, {});
+    const params = Object.assign({}, baseQ, {
+      sign: signed.sign,
+      qs: signed.qs,
+      msToken: this.jar.get('msToken') || ''
+    });
+    const qstr = buildSignedQuery(params, this.ua, { host: 'www.douyin.com' });
+    const res = await this.request('GET', 'https://www.douyin.com' + pathname + '?' + qstr, {
+      headers: this.passportHeaders(pathname, true)
+    });
+    const p = safeJsonParse(res.body);
+    const j = p.ok ? p.data : {};
+    if (j.message !== 'success' || !j.data || !j.data.token) {
+      throw new DouyinApiError('获取二维码失败: ' + String(res.body || '').slice(0, 140), res.status);
+    }
+    const rawQr = String(j.data.qrcode || '');
+    const qrB64 = rawQr.replace(/^data:image\/[^;]+;base64,/, '');
+    this.qrToken = j.data.token;
+    return {
+      token: j.data.token,
+      qrcodeBase64: qrB64,
+      expireSeconds: 60,
+      raw: j
+    };
+  }
+
+  async checkQrConnect(token, verifyContext) {
+    const tok = token || this.qrToken;
+    const pathname = '/passport/web/check_qrconnect/';
+    const formObj = {
+      need_logo: 'false',
+      is_frontier: 'true',
+      token: tok,
+      is_new_login: '1',
+      next: 'https://www.douyin.com',
+      need_short_url: 'true'
+    };
+    const signBody = Object.assign({}, formObj);
+    if (verifyContext && verifyContext.passport_mfa_retry_tag) {
+      formObj.passport_mfa_retry_tag = verifyContext.passport_mfa_retry_tag || '1';
+      formObj.std_verify_flow_id = verifyContext.std_verify_flow_id || '';
+      formObj.std_verify_scene = verifyContext.std_verify_scene || 'account_login';
+      formObj.std_verify_template = verifyContext.std_verify_template || 'ato_web';
+      formObj.std_verify_token = verifyContext.std_verify_token || '';
+      formObj.std_verify_type = verifyContext.std_verify_type || 'MFA';
+      formObj.std_verify_way = 'mobile_sms_verify';
+    }
+    const baseQ = this.passportCommonQuery({ pVerReal: verifyContext ? '1.0.0.444' : '0' });
+    const signed = passportSign(baseQ, signBody);
+    const params = Object.assign({}, baseQ, {
+      sign: signed.sign,
+      qs: signed.qs,
+      msToken: this.jar.get('msToken') || ''
+    });
+    const h = this.passportHeaders(pathname, true);
+    if (verifyContext && verifyContext.passport_mfa_retry_tag) {
+      h['x-secsdk-csrf-token'] = 'DOWNGRADE';
+    }
+    h['Content-Type'] = 'application/x-www-form-urlencoded';
+    const formStr = serializeQuery(formObj);
+    const qstr = buildSignedQuery(params, this.ua, { host: 'www.douyin.com', body: formStr });
+    const res = await this.request('POST', 'https://www.douyin.com' + pathname + '?' + qstr, {
+      headers: h,
+      bodyRaw: formStr,
+      referer: 'https://www.douyin.com/'
+    });
+    const p = safeJsonParse(res.body);
+    const j = p.ok ? p.data : {};
+    const data = j.data || {};
+    if (data.error_code === 7 || data.error_code === 1105) {
+      return { state: 'throttled', data: data };
+    }
+    if (data.account_flow === 'verify' || (data.error_code === 2046 && data.biz_params)) {
+      let bp = data.biz_params || {};
+      if (typeof bp === 'string') {
+        const parsedBp = safeJsonParse(bp);
+        bp = parsedBp.ok ? parsedBp.data : {};
+      }
+      return {
+        state: 'verify',
+        needMfa: true,
+        verifyContext: Object.assign({ encrypt_uid: data.encrypt_uid || bp.encrypt_uid || '' }, bp),
+        data: data
+      };
+    }
+    if (data.status === 'confirmed') {
+      if (data.redirect_url) {
+        try {
+          await this.request('GET', data.redirect_url, { referer: 'https://www.douyin.com/', timeoutMs: 10000 });
+        } catch (e) { /* cookie already absorbed */ }
+      }
+      return { state: 'confirmed', userData: data.user_data, data: data };
+    }
+    if (data.status === 'expired' || data.status === 'timeout') return { state: 'expired', data: data };
+    if (data.status === 'scanned') return { state: 'scanned', data: data };
+    return { state: data.status || 'new', data: data };
+  }
+
+  async sendSmsCodeForQr(verifyCtx, opts) {
+    const o = opts || {};
+    const type = o.type || '39';
+    const way = o.way || 'assist_mobile_sms_verify';
+    const pathname = '/passport/web/send_code/';
+    const q = {
+      passport_jssdk_version: '5.1.2',
+      passport_jssdk_type: 'lite',
+      is_from_ttaccountsdk: '1',
+      aid: APP_ID,
+      language: 'zh',
+      account_app_language: 'zh-CN',
+      new_authn_sdk_version: '1.0.0.444-web',
+      device_platform: 'web',
+      biz_trace_id: this.bizTraceId,
+      msToken: this.jar.get('msToken') || ''
+    };
+    const formObj = {
+      mix_mode: '1',
+      type: passportEncrypt(String(type)),
+      encrypt_uid: (verifyCtx && verifyCtx.encrypt_uid) || '',
+      verify_ticket: (verifyCtx && verifyCtx.verify_ticket) || '',
+      copywriting_key: 'qr_connect',
+      ies_safety_diversion_tag: 'mfa',
+      new_verify_flow: '',
+      std_verify_flow_id: (verifyCtx && verifyCtx.std_verify_flow_id) || '',
+      std_verify_scene: (verifyCtx && verifyCtx.std_verify_scene) || 'account_login',
+      std_verify_template: (verifyCtx && verifyCtx.std_verify_template) || 'ato_web',
+      std_verify_token: (verifyCtx && verifyCtx.std_verify_token) || '',
+      std_verify_type: (verifyCtx && verifyCtx.std_verify_type) || 'MFA',
+      std_verify_way: way,
+      is6Digits: '1',
+      aid: APP_ID,
+      new_authn_sdk_version: '1.0.0.444-web'
+    };
+    const qstr = buildSignedQuery(q, this.ua, { host: 'www.douyin.com', body: formObj });
+    const h = Object.assign({}, this.passportHeaders(pathname, false), {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'x-secsdk-csrf-token': 'DOWNGRADE'
+    });
+    const res = await this.request('POST', 'https://www.douyin.com' + pathname + '?' + qstr, {
+      headers: h,
+      form: formObj
+    });
+    const p = safeJsonParse(res.body);
+    return p.ok ? p.data : { message: 'error' };
+  }
+
+  async validateSmsCodeForQr(verifyCtx, smsCode, opts) {
+    const o = opts || {};
+    const type = o.type || '39';
+    const way = o.way || 'assist_mobile_sms_verify';
+    const pathname = '/passport/web/validate_code/';
+    const q = {
+      passport_jssdk_version: '5.1.2',
+      passport_jssdk_type: 'lite',
+      is_from_ttaccountsdk: '1',
+      aid: APP_ID,
+      language: 'zh',
+      account_app_language: 'zh-CN',
+      new_authn_sdk_version: '1.0.0.444-web',
+      device_platform: 'web',
+      biz_trace_id: this.bizTraceId,
+      msToken: this.jar.get('msToken') || ''
+    };
+    const formObj = {
+      mix_mode: '1',
+      type: passportEncrypt(String(type)),
+      encrypt_uid: (verifyCtx && verifyCtx.encrypt_uid) || '',
+      verify_ticket: (verifyCtx && verifyCtx.verify_ticket) || '',
+      copywriting_key: 'qr_connect',
+      ies_safety_diversion_tag: 'mfa',
+      new_verify_flow: '',
+      std_verify_flow_id: (verifyCtx && verifyCtx.std_verify_flow_id) || '',
+      std_verify_scene: (verifyCtx && verifyCtx.std_verify_scene) || 'account_login',
+      std_verify_template: (verifyCtx && verifyCtx.std_verify_template) || 'ato_web',
+      std_verify_token: (verifyCtx && verifyCtx.std_verify_token) || '',
+      std_verify_type: (verifyCtx && verifyCtx.std_verify_type) || 'MFA',
+      std_verify_way: way,
+      code: passportEncrypt(String(smsCode || '')),
+      aid: APP_ID,
+      new_authn_sdk_version: '1.0.0.444-web'
+    };
+    const qstr = buildSignedQuery(q, this.ua, { host: 'www.douyin.com', body: formObj });
+    const h = Object.assign({}, this.passportHeaders(pathname, false), {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'x-secsdk-csrf-token': 'DOWNGRADE'
+    });
+    const res = await this.request('POST', 'https://www.douyin.com' + pathname + '?' + qstr, {
+      headers: h,
+      form: formObj
+    });
+    const p = safeJsonParse(res.body);
+    return p.ok ? p.data : { message: 'error' };
+  }
+
+  /* ---------------- Feed (Recommend / Discover / Follow) ---------------- */
+  async getTabFeed(opts) {
+    const o = opts || {};
+    const refreshIndex = o.refreshIndex || 1;
+    const pullType = o.pullType !== undefined ? o.pullType : (refreshIndex > 1 ? 2 : 0);
+    const params = this.commonParams({
+      filterGids: o.filterGids || '',
+      tag_id: o.tagId || '',
+      live_insert_type: '',
+      count: o.count || 10,
+      refresh_index: refreshIndex,
+      video_type_select: 1,
+      aweme_pc_rec_raw_data: JSON.stringify({
+        is_client: false,
+        ff_danmaku_status: 1,
+        danmaku_switch_status: 0,
+        is_dash_user: 0,
+        related_recommend: 1,
+        is_xigua_user: 0
+      }),
+      globalwid: '',
+      min_window: 0,
+      free_right: 0,
+      plug_block: 0,
+      ug_source: '',
+      creative_id: '',
+      pull_type: pullType,
+      view_count: o.viewCount || 0,
+      webcast_sdk_version: '170400',
+      webcast_version_code: '170400'
+    }, { supportH265: '0' });
+    return this.getJson('/aweme/v1/web/tab/feed/', params, {
+      referer: 'https://www.douyin.com/?recommend=1',
+      websign: true
+    });
+  }
+
+  async getModuleFeed(opts) {
+    const o = opts || {};
+    if (!this.jar.uifid) await this.ensureUifid(false);
+    const params = this.commonParams({
+      module_id: o.moduleId !== undefined ? o.moduleId : 3003101,
+      count: o.count || 16,
+      filterGids: o.filterGids || '',
+      presented_ids: o.presentedIds || '',
+      refresh_index: o.refreshIndex || 1,
+      refer_id: o.referId || '',
+      refer_type: o.referType !== undefined ? o.referType : 10,
+      pull_type: o.pullType !== undefined ? o.pullType : 2,
+      awemePcRecRawData: JSON.stringify({ is_xigua_user: 0, danmaku_switch_status: 0, is_client: false }),
+      'Seo-Flag': 0,
+      install_time: Math.floor(Date.now() / 1000),
+      tag_id: o.tagId || '',
+      use_lite_type: o.useLiteType !== undefined ? o.useLiteType : 0,
+      xigua_user: 0
+    }, { supportH265: '0' });
+    const r = await this.postForm('/aweme/v2/web/module/feed/', params, '', {
+      referer: 'https://www.douyin.com/jingxuan'
+    });
+    return r.data;
+  }
+
+  async getRelatedFeed(awemeId, opts) {
+    const o = opts || {};
+    const params = this.commonParams({
+      aweme_id: String(awemeId),
+      count: o.count || 10,
+      filterGids: o.filterGids || '',
+      refresh_index: o.refreshIndex || 1,
+      awemePcRecRawData: JSON.stringify({ is_xigua_user: 0, danmaku_switch_status: 0 }),
+      sub_channel_id: 0,
+      'Seo-Flag': 0
+    }, { supportH265: '0' });
+    return this.getJson('/aweme/v1/web/aweme/related/', params, {
+      referer: 'https://www.douyin.com/video/' + awemeId
+    });
+  }
+
+  async getFollowFeed(opts) {
+    const o = opts || {};
+    const cursor = o.cursor || 0;
+    const pullType = o.pullType !== undefined ? o.pullType : (cursor ? 2 : 0);
+    const params = this.commonParams({
+      cursor: cursor,
+      level: o.level !== undefined ? o.level : 1,
+      count: o.count || 20,
+      pull_type: pullType,
+      aweme_ids: o.awemeIds || '',
+      room_ids: o.roomIds || '',
+      webcast_sdk_version: '170400',
+      webcast_version_code: '170400'
+    }, { supportH265: '0' });
+    return this.getJson('/aweme/v1/web/follow/feed/', params, {
+      referer: 'https://www.douyin.com/follow',
+      websign: true
+    });
+  }
+
+  async getAwemeDetail(awemeId) {
+    const params = this.commonParams({ aweme_id: String(awemeId) }, { supportH265: '0' });
+    return this.getJson('/aweme/v1/web/aweme/detail/', params, {
+      referer: 'https://www.douyin.com/video/' + awemeId,
+      websign: true
+    });
+  }
+
+  async getMultiAwemeDetail(awemeIds, opts) {
+    const o = opts || {};
+    const ids = [];
+    const seen = {};
+    const raw = Array.isArray(awemeIds) ? awemeIds : [awemeIds];
+    for (let i = 0; i < raw.length; i++) {
+      const s = String(raw[i] || '').trim();
+      if (s && /^\d+$/.test(s) && !seen[s]) {
+        seen[s] = true;
+        ids.push(s);
+      }
+    }
+    if (ids.length === 0) return { aweme_details: [] };
+    if (!this.jar.uifid) await this.ensureUifid(false);
+    const params = this.commonParams({
+      aweme_ids: '[' + ids.join(',') + ']',
+      origin_type: o.originType || 'chat',
+      request_source: o.requestSource !== undefined ? o.requestSource : 3,
+      conversation_short_id: String(o.conversationShortId || '')
+    }, { supportH265: '0' });
+    const res = await this.request('POST', 'https://www-hj.douyin.com/aweme/v1/web/multi/aweme/detail/', {
+      params: params,
+      bodyRaw: '',
+      host: 'www-hj.douyin.com',
+      referer: 'https://www.douyin.com/chat?isPopup=1',
+      headers: {
+        'Origin': 'https://www.douyin.com',
+        'Accept': 'application/json, text/plain, */*'
+      }
+    });
+    const parsed = safeJsonParse(res.body);
+    return (parsed.ok && parsed.data) ? parsed.data : { aweme_details: [] };
+  }
+
+  /* ---------------- Comments ---------------- */
+  async getComments(awemeId, opts) {
+    const o = opts || {};
+    const params = this.commonParams({
+      aweme_id: String(awemeId),
+      cursor: o.cursor || 0,
+      count: o.count || 20,
+      item_type: 0,
+      whale_cut_token: '',
+      cut_version: 1,
+      rcFT: ''
+    });
+    return this.getJson('/aweme/v1/web/comment/list/', params, {
+      host: 'www-hj.douyin.com',
+      referer: 'https://www.douyin.com/video/' + awemeId
+    });
+  }
+
+  async getCommentReplies(awemeId, commentId, opts) {
+    const o = opts || {};
+    const params = this.commonParams({
+      item_id: String(awemeId),
+      comment_id: String(commentId),
+      cursor: o.cursor || 0,
+      count: o.count || 10,
+      item_type: 0,
+      cut_version: 1
+    });
+    return this.getJson('/aweme/v1/web/comment/list/reply/', params, {
+      host: 'www-hj.douyin.com',
+      referer: 'https://www.douyin.com/video/' + awemeId
+    });
+  }
+
+  /* ---------------- Write ops (www-hj.douyin.com + body-signed a_bogus + MFA decision) ---------------- */
+  parseVerifyDecision(res) {
+    const hm = (res && res.headersMap) || {};
+    const raw = hm['x-tt-verify-passport-decision'];
+    if (!raw) return null;
+    const p = safeJsonParse(raw);
+    if (p.ok && p.data && typeof p.data === 'object') return p.data;
+    return { raw: String(raw) };
+  }
+
+  hasMfaDecision(res, j) {
+    const hm = (res && res.headersMap) || {};
+    if (hm['x-tt-verify-passport-decision']) return true;
+    const s = JSON.stringify(j || {});
+    return s.indexOf('"account_flow":"verify"') >= 0 || s.indexOf('"verify_ways"') >= 0;
+  }
+
+  async _postWriteAction(path, form, opts) {
+    const o = opts || {};
+    const host = o.host || 'www-hj.douyin.com';
+    if (!this.jar.uifid) await this.ensureUifid(false);
+    const params = this.commonParams({}, { supportH265: '0' });
+    const uid = o.selfUid || this.selfUid || this.jar.get('uid') || '';
+    let qstr = buildSignedQuery(params, this.ua, { host: host, body: form });
+    if (uid) qstr += '&uid=' + md5Hex(String(uid));
+    const h = Object.assign({
+      'Origin': 'https://www.douyin.com',
+      'x-secsdk-csrf-token': 'DOWNGRADE',
+      'Accept': 'application/json, text/plain, */*'
+    }, o.headers || {});
+    const res = await this.request('POST', 'https://' + host + path + '?' + qstr, {
+      host: host,
+      form: form,
+      referer: o.referer || 'https://www.douyin.com/?recommend=1',
+      headers: h
+    });
+    const p = safeJsonParse(res.body);
+    const j = p.ok && p.data ? p.data : {};
+    const decision = this.parseVerifyDecision(res);
+    const needMfa = !!decision || this.hasMfaDecision(res, j);
+    return Object.assign({}, j, {
+      ok: p.ok && j.status_code === 0,
+      httpStatus: res.status,
+      needMfa: needMfa,
+      verifyDecision: decision
+    });
+  }
+
+  async diggAweme(awemeId, opts) {
+    const o = opts || {};
+    const diggType = o.diggType !== undefined ? o.diggType : 1;
+    const form = { aweme_id: String(awemeId), item_type: '0', type: String(diggType) };
+    if (o.verifyTicket) form.verify_ticket = String(o.verifyTicket);
+    return this._postWriteAction('/aweme/v1/web/commit/item/digg/', form, {
+      host: 'www-hj.douyin.com',
+      selfUid: o.selfUid,
+      referer: 'https://www.douyin.com/?recommend=1'
+    });
+  }
+
+  async collectAweme(awemeId, opts) {
+    const o = opts || {};
+    const action = o.action !== undefined ? o.action : 1;
+    const form = { action: String(action), aweme_id: String(awemeId), aweme_type: '0' };
+    if (o.verifyTicket) form.verify_ticket = String(o.verifyTicket);
+    return this._postWriteAction('/aweme/v1/web/aweme/collect/', form, {
+      host: 'www-hj.douyin.com',
+      selfUid: o.selfUid,
+      referer: 'https://www.douyin.com/?recommend=1'
+    });
+  }
+
+  async followUser(opts) {
+    const o = opts || {};
+    const actionType = o.actionType !== undefined ? o.actionType : 1;
+    const form = {
+      type: String(actionType),
+      action_type: String(actionType),
+      from: '19',
+      from_pre: '19',
+      channel_id: '3'
+    };
+    if (o.userId) form.user_id = String(o.userId);
+    if (o.secUserId) form.sec_user_id = String(o.secUserId);
+    if (o.verifyTicket) form.verify_ticket = String(o.verifyTicket);
+    return this._postWriteAction('/aweme/v1/web/commit/follow/user/', form, {
+      host: 'www-hj.douyin.com',
+      selfUid: o.selfUid,
+      referer: o.secUserId ? 'https://www.douyin.com/user/' + o.secUserId : 'https://www.douyin.com/?recommend=1'
+    });
+  }
+
+  async sendSmsCodeSecondary(decision, opts) {
+    const o = opts || {};
+    this.initPassportState();
+    const d = decision || {};
+    const cp = d.common_params || {};
+    const ep = d.event_params || {};
+    const ways = String(d.verify_way_name_list || '');
+    const defaultWay = ways.indexOf('assist_mobile_sms_verify') >= 0 ? 'assist_mobile_sms_verify' : 'mobile_sms_verify';
+    const way = o.way || defaultWay;
+    const type = o.type || (way === 'assist_mobile_sms_verify' ? '39' : '22');
+    const pathname = '/passport/web/send_code/';
+    const q = {
+      passport_jssdk_version: '5.1.2',
+      passport_jssdk_type: 'lite',
+      is_from_ttaccountsdk: '1',
+      aid: APP_ID,
+      language: 'zh',
+      account_app_language: 'zh-CN',
+      new_authn_sdk_version: '1.0.0.444-web',
+      device_platform: 'web',
+      biz_trace_id: this.bizTraceId,
+      msToken: this.jar.get('msToken') || ''
+    };
+    const formObj = {
+      mix_mode: '1',
+      type: passportEncrypt(String(type)),
+      encrypt_uid: d.encrypt_uid || '',
+      verify_ticket: '',
+      copywriting_key: cp.copywriting_key || ep.verify_scene || 'follow',
+      ies_safety_diversion_tag: 'mfa',
+      new_verify_flow: cp.new_verify_flow || '',
+      std_verify_way: way,
+      is6Digits: '1',
+      aid: APP_ID,
+      new_authn_sdk_version: '1.0.0.444-web'
+    };
+    const qstr = buildSignedQuery(q, this.ua, { host: 'www.douyin.com', body: formObj });
+    const h = Object.assign({}, this.passportHeaders(pathname, false), {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'x-secsdk-csrf-token': 'DOWNGRADE'
+    });
+    const res = await this.request('POST', 'https://www.douyin.com' + pathname + '?' + qstr, {
+      headers: h,
+      form: formObj
+    });
+    const p = safeJsonParse(res.body);
+    return p.ok ? p.data : { message: 'error' };
+  }
+
+  async validateSmsCodeSecondary(decision, smsCode, opts) {
+    const o = opts || {};
+    this.initPassportState();
+    const d = decision || {};
+    const cp = d.common_params || {};
+    const ep = d.event_params || {};
+    const ways = String(d.verify_way_name_list || '');
+    const defaultWay = ways.indexOf('assist_mobile_sms_verify') >= 0 ? 'assist_mobile_sms_verify' : 'mobile_sms_verify';
+    const way = o.way || defaultWay;
+    const type = o.type || (way === 'assist_mobile_sms_verify' ? '39' : '22');
+    const pathname = '/passport/web/validate_code/';
+    const q = {
+      passport_jssdk_version: '5.1.2',
+      passport_jssdk_type: 'lite',
+      is_from_ttaccountsdk: '1',
+      aid: APP_ID,
+      language: 'zh',
+      account_app_language: 'zh-CN',
+      new_authn_sdk_version: '1.0.0.444-web',
+      device_platform: 'web',
+      biz_trace_id: this.bizTraceId,
+      msToken: this.jar.get('msToken') || ''
+    };
+    const formObj = {
+      mix_mode: '1',
+      type: passportEncrypt(String(type)),
+      encrypt_uid: d.encrypt_uid || '',
+      verify_ticket: '',
+      copywriting_key: cp.copywriting_key || ep.verify_scene || 'follow',
+      ies_safety_diversion_tag: 'mfa',
+      new_verify_flow: cp.new_verify_flow || '',
+      std_verify_way: way,
+      code: passportEncrypt(String(smsCode || '')),
+      aid: APP_ID,
+      new_authn_sdk_version: '1.0.0.444-web'
+    };
+    const qstr = buildSignedQuery(q, this.ua, { host: 'www.douyin.com', body: formObj });
+    const h = Object.assign({}, this.passportHeaders(pathname, false), {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'x-secsdk-csrf-token': 'DOWNGRADE'
+    });
+    const res = await this.request('POST', 'https://www.douyin.com' + pathname + '?' + qstr, {
+      headers: h,
+      form: formObj
+    });
+    const p = safeJsonParse(res.body);
+    return p.ok ? p.data : { message: 'error' };
+  }
+
+  /* ---------------- User Profile, Works & Relations ---------------- */
+  async getSelfProfile() {
+    const params = this.commonParams({
+      publish_video_strategy_type: 2,
+      source: 'channel_pc_web',
+      personal_center_strategy: 1
+    });
+    const res = await this.getJson('/aweme/v1/web/user/profile/self/', params, {
+      referer: 'https://www.douyin.com/user/self'
+    });
+    if (res && res.user && res.user.uid) {
+      this.selfUid = String(res.user.uid);
+    }
+    return res;
+  }
+
+  async getUserProfile(secUserId) {
+    const params = this.commonParams({
+      sec_user_id: secUserId,
+      publish_video_strategy_type: 2,
+      source: 'channel_pc_web',
+      personal_center_strategy: 1,
+      profile_other_record_enable: 1,
+      land_to: 1
+    });
+    return this.getJson('/aweme/v1/web/user/profile/other/', params, {
+      referer: 'https://www.douyin.com/user/' + secUserId
+    });
+  }
+
+  async getUserPosts(secUserId, opts) {
+    const o = opts || {};
+    const maxCursor = o.maxCursor || 0;
+    const params = this.commonParams({
+      sec_user_id: secUserId,
+      max_cursor: maxCursor,
+      locate_query: false,
+      show_live_replay_strategy: 1,
+      need_time_list: (maxCursor === 0 || maxCursor === '0') ? 1 : 0,
+      time_list_query: 0,
+      whale_cut_token: '',
+      cut_version: 1,
+      count: o.count || 18,
+      publish_video_strategy_type: 2,
+      from_user_page: 1,
+      version_code: '290100',
+      version_name: '29.1.0'
+    }, { supportH265: '0' });
+    return this.getJson('/aweme/v1/web/aweme/post/', params, {
+      referer: 'https://www.douyin.com/user/' + secUserId,
+      websign: true
+    });
+  }
+
+  async getUserFavorite(secUserId, opts) {
+    const o = opts || {};
+    const params = this.commonParams({
+      sec_user_id: secUserId,
+      max_cursor: o.maxCursor || 0,
+      min_cursor: 0,
+      whale_cut_token: '',
+      cut_version: 1,
+      count: o.count || 18,
+      publish_video_strategy_type: 2
+    });
+    return this.getJson('/aweme/v1/web/aweme/favorite/', params, {
+      host: 'www-hj.douyin.com',
+      referer: 'https://www.douyin.com/user/' + secUserId + '?showTab=like',
+      websign: true
+    });
+  }
+
+  async getCollectionList(opts) {
+    const o = opts || {};
+    const params = this.commonParams({ publish_video_strategy_type: 2 });
+    const r = await this.postForm('/aweme/v1/web/aweme/listcollection/', params, {
+      count: o.count || 12,
+      cursor: o.cursor || 0
+    }, {
+      host: 'www-hj.douyin.com',
+      websign: true,
+      referer: 'https://www.douyin.com/user/self?from_tab_name=main&showTab=favorite_collection'
+    });
+    return r.data;
+  }
+
+  async getFollowingList(opts) {
+    const o = opts || {};
+    const maxTime = o.maxTime || 0;
+    const params = this.commonParams({
+      user_id: o.userId,
+      sec_user_id: o.secUserId,
+      offset: o.offset || 0,
+      min_time: 0,
+      max_time: maxTime,
+      count: o.count || 20,
+      source_type: maxTime === 0 ? 4 : 1,
+      gps_access: 0,
+      address_book_access: 0,
+      is_top: 1,
+      webcast_sdk_version: '170400',
+      webcast_version_code: '170400'
+    }, { includeUifid: false });
+    return this.getJson('/aweme/v1/web/user/following/list/', params, {
+      host: 'www-hj.douyin.com',
+      referer: 'https://www.douyin.com/user/' + o.secUserId
+    });
+  }
+
+  async getFollowerList(opts) {
+    const o = opts || {};
+    const mt = o.maxTime || Math.floor(Date.now() / 1000);
+    const params = this.commonParams({
+      user_id: o.userId,
+      sec_user_id: o.secUserId,
+      offset: o.offset || 0,
+      min_time: 0,
+      max_time: mt,
+      count: o.count || 20,
+      source_type: 1,
+      gps_access: 0,
+      address_book_access: 0
+    });
+    return this.getJson('/aweme/v1/web/user/follower/list/', params, {
+      host: 'www-hj.douyin.com',
+      referer: 'https://www.douyin.com/user/' + o.secUserId
+    });
+  }
+
+  /* ---------------- IM Private Messages (Protobuf over HTTP) ---------------- */
+  async imPost(path, payload, cmd) {
+    const res = await this.request('POST', 'https://imapi.douyin.com' + path, {
+      bodyRaw: payload,
+      host: 'imapi.douyin.com',
+      binaryResp: true,
+      headers: {
+        'Content-Type': 'application/x-protobuf',
+        'Accept': 'application/x-protobuf',
+        'Origin': 'https://www.douyin.com',
+        'Referer': 'https://www.douyin.com/'
+      }
+    });
+    if (!res.buf || res.buf.length === 0) {
+      throw new DouyinApiError('IM 返回空响应 (HTTP ' + res.status + ')', res.status);
+    }
+    const env = parseProto(res.buf);
+    const errCode = numField(env[3]);
+    const errMsg = strField(firstField(env, 4, ''));
+    if (errCode !== 0) {
+      throw new DouyinApiError('IM 错误 ' + errCode + ': ' + errMsg, errCode);
+    }
+    return parseImResponse(res.buf, cmd);
+  }
+
+  async imGetInit() {
+    const body = concatBytes([pbInt(2, 0, true), pbInt(3, 20, true), pbInt(4, 1, true)]);
+    const payload = buildImEnvelope(2043, 1, body, this.ua);
+    const cmdBody = await this.imPost('/v1/message/get_message_by_init', payload, 2043);
+    const conversations = [];
+    const entries = asList(cmdBody[1]);
+    for (let i = 0; i < entries.length; i++) {
+      const entryRaw = entries[i];
+      if (!(entryRaw instanceof Uint8Array)) continue;
+      const e = parseProto(entryRaw);
+      const coreBuf = firstField(e, 1);
+      if (!(coreBuf instanceof Uint8Array)) continue;
+      const c = parseProto(coreBuf);
+      const lastRaw = firstField(e, 2);
+      const participants = [];
+      const f6 = firstField(c, 6);
+      if (f6 instanceof Uint8Array) {
+        const pList = asList(parseProto(f6)[1]);
+        for (let j = 0; j < pList.length; j++) {
+          if (!(pList[j] instanceof Uint8Array)) continue;
+          const pm = parseProto(pList[j]);
+          const pUid = idField(pm[1]);
+          const pSecUid = strField(firstField(pm, 5, ''));
+          if (pUid || pSecUid) {
+            participants.push({ uid: pUid, secUid: pSecUid });
+          }
+        }
+      }
+      let coreInfo = null;
+      const f50 = firstField(c, 50);
+      if (f50 instanceof Uint8Array) {
+        const ci = parseProto(f50);
+        coreInfo = {
+          name: strField(firstField(ci, 5, '')),
+          desc: strField(firstField(ci, 6, '')),
+          icon: strField(firstField(ci, 7, ''))
+        };
+      }
+      conversations.push({
+        conversationId: strField(firstField(c, 1, '')),
+        conversationShortId: idField(c[2]),
+        conversationType: numField(c[3]),
+        ticket: strField(firstField(c, 4, '')),
+        participants: participants,
+        coreInfo: coreInfo,
+        lastMessage: lastRaw instanceof Uint8Array ? parseOneMessage(lastRaw) : null
+      });
+    }
+    return { conversations: conversations };
+  }
+
+  async imGetSpotlightRelation(opts) {
+    const o = opts || {};
+    if (!this.jar.uifid) await this.ensureUifid(false);
+    const params = this.commonParams({
+      count: o.count || 100,
+      source: 'coldup_full',
+      with_fstatus: 1,
+      max_time: o.maxTime || 0,
+      min_time: o.minTime || 0,
+      address_book_access: 1,
+      new_user_login: 0,
+      need_sorted_info: 'true',
+      need_network_recommend: 'true',
+      need_real_network: 'true',
+      need_remove_share_panel: 'true'
+    });
+    return this.getJson('/aweme/v1/web/im/spotlight/relation', params, {
+      host: 'www.douyin.com',
+      referer: 'https://www.douyin.com/chat?isPopup=1',
+      extraHeaders: { 'Accept': 'application/json, text/plain, */*' }
+    });
+  }
+
+  async imGetUserProfileScene(opts) {
+    const o = opts || {};
+    if (!o.secUserId && !o.userId) return null;
+    if (!this.jar.uifid) await this.ensureUifid(false);
+    const extra = {
+      wish_flag: 1,
+      scene: 5,
+      source: 4
+    };
+    if (o.secUserId) extra.sec_user_id = String(o.secUserId);
+    if (o.userId) extra.user_id = String(o.userId);
+    const params = this.commonParams(extra);
+    return this.getJson('/aweme/v1/web/user/profile/scene/', params, {
+      host: 'www-hj.douyin.com',
+      referer: 'https://www.douyin.com/chat?isPopup=1',
+      extraHeaders: {
+        'Origin': 'https://www.douyin.com',
+        'Accept': 'application/json, text/plain, */*'
+      }
+    });
+  }
+
+  async imGetConversationHistory(conversationId, opts) {
+    const o = opts || {};
+    const count = Math.max(1, Math.min(o.count || 30, 50));
+    const body = concatBytes([
+      pbStr(1, conversationId),
+      pbInt(2, o.conversationType || 1, true),
+      pbInt(3, String(o.conversationShortId || '0'), true),
+      pbInt(4, o.direction || 1, true),
+      pbInt(5, String(o.anchorIndex || '0'), true),
+      pbInt(6, count, true)
+    ]);
+    const payload = buildImEnvelope(301, 1, body, this.ua);
+    const cmdBody = await this.imPost('/v1/message/get_by_conversation', payload, 301);
+    const messages = [];
+    const list = asList(cmdBody[1]);
+    for (let i = 0; i < list.length; i++) {
+      if (list[i] instanceof Uint8Array) messages.push(parseOneMessage(list[i]));
+    }
+    return {
+      messages: messages,
+      nextIndex: idField(cmdBody[2]),
+      hasMore: numField(cmdBody[3]) !== 0
+    };
+  }
+
+  async imGetIdentitySecurityToken() {
+    const path = '/passport/safe/get_identity_security_token/';
+    this.initPassportState();
+    const q = {
+      passport_jssdk_version: '4.2.3',
+      passport_jssdk_type: 'lite',
+      is_from_ttaccountsdk: '1',
+      aid: APP_ID,
+      language: 'zh',
+      scene: 'web_im',
+      auto_retry_req: '0',
+      skip_verify: 'false',
+      identity_token_force_get_tag: '0',
+      biz_trace_id: randomHex(4),
+      id_token_version: '1.2.10',
+      msToken: this.jar.get('msToken') || ''
+    };
+    const qstr = buildSignedQuery(q, this.ua, { host: 'www.douyin.com' });
+    const res = await this.request('GET', 'https://www.douyin.com' + path + '?' + qstr, {
+      headers: {
+        'accept': 'application/json, text/javascript',
+        'x-tt-passport-csrf-token': this.jar.get('passport_csrf_token') || '',
+        'x-tt-passport-trace-id': this.bizTraceId
+      },
+      referer: 'https://www.douyin.com/chat?isPopup=1'
+    });
+    const p = safeJsonParse(res.body);
+    const j = p.ok ? p.data : {};
+    const d = j.data || {};
+    return { token: d.identity_security_token || '', deviceId: String(d.device_id || '') };
+  }
+
+  async imSendTextMessage(opts) {
+    const o = opts || {};
+    const identity = await this.imGetIdentitySecurityToken();
+    if (!identity.token) {
+      return { ok: false, errorDesc: '未获取安全令牌，请在手机抖音完成验证' };
+    }
+    const content = JSON.stringify({ aweType: 700, type: 0, richTextInfos: [], text: String(o.text || '') });
+    const clientMsgId = randomHex(8) + '-' + randomHex(4);
+    const body = concatBytes([
+      pbStr(1, o.conversationId),
+      pbInt(2, o.conversationType || 1, true),
+      pbInt(3, String(o.conversationShortId || '0'), true),
+      pbStr(4, content),
+      pbInt(6, 7, true),
+      pbStr(7, o.ticket || ''),
+      pbStr(8, clientMsgId)
+    ]);
+    const payload = buildImEnvelope(100, 1, body, this.ua, {
+      identity_security_token: identity.token,
+      identity_security_device_id: identity.deviceId,
+      identity_security_aid: APP_ID
+    });
+    const fp = this.jar.get('s_v_web_id') || '';
+    const qstr = buildSignedQuery({ msToken: this.jar.get('msToken') || '' }, this.ua, { host: 'www.douyin.com' }) +
+      '&verifyFp=' + encodeURIComponent(fp) + '&fp=' + encodeURIComponent(fp);
+    const res = await this.request('POST', 'https://imapi.douyin.com/v1/message/send?' + qstr, {
+      bodyRaw: payload,
+      host: 'imapi.douyin.com',
+      binaryResp: true,
+      headers: {
+        'Content-Type': 'application/x-protobuf',
+        'Accept': 'application/x-protobuf',
+        'Origin': 'https://www.douyin.com',
+        'Referer': 'https://www.douyin.com/'
+      }
+    });
+    if (!res.buf || res.buf.length === 0) {
+      return { ok: false, errorDesc: '发送返回空响应' };
+    }
+    const env = parseProto(res.buf);
+    const errCode = numField(env[3]);
+    if (errCode !== 0) {
+      return { ok: false, errorCode: errCode, errorDesc: strField(firstField(env, 4, '')) };
+    }
+    return { ok: true, clientMsgId: clientMsgId };
+  }
+}
+
+/* ---------------- Stream Extractors (H.264 priority for RK3562 MPP) ---------------- */
+function toHttps(url) {
+  return String(url || '').replace(/^http:\/\//i, 'https://');
+}
+
+function playUrlPriority(url) {
+  const u = String(url || '').toLowerCase();
+  if (u.indexOf('web-prime') >= 0 || u.indexOf('tk=webid') >= 0) return 3;
+  if (u.indexOf('douyinvod.com') >= 0) return 0;
+  if (u.indexOf('/aweme/v1/play/') >= 0) return 1;
+  return 2;
+}
+
+function sortPlayableUrls(list) {
+  const arr = [];
+  for (let i = 0; i < list.length; i++) {
+    if (list[i]) arr.push({ url: toHttps(list[i]), idx: i, pri: playUrlPriority(list[i]) });
+  }
+  arr.sort(function (a, b) {
+    return a.pri !== b.pri ? (a.pri - b.pri) : (a.idx - b.idx);
+  });
+  return arr.map(function (x) { return x.url; });
+}
+
+function isH265Gear(br) {
+  if (!br) return false;
+  if (Number(br.is_h265) === 1 || Number(br.is_bytevc1) === 1) return true;
+  const gn = String(br.gear_name || '').toLowerCase();
+  if (gn.indexOf('bytevc') >= 0 || gn.indexOf('h265') >= 0 || gn.indexOf('hevc') >= 0) return true;
+  return false;
+}
+
+export function extractVideoPlayUrls(aweme) {
+  const video = (aweme && aweme.video) || {};
+  const out = [];
+  if (Array.isArray(video.bit_rate) && video.bit_rate.length > 0) {
+    const h264Only = video.bit_rate.filter(function (b) { return !isH265Gear(b); });
+    const src = h264Only.length > 0 ? h264Only : video.bit_rate;
+    const sorted = src.slice().sort(function (a, b) {
+      const aw = (a.play_addr && a.play_addr.width) || 0;
+      const bw = (b.play_addr && b.play_addr.width) || 0;
+      return bw - aw;
+    });
+    for (let i = 0; i < sorted.length; i++) {
+      const br = sorted[i];
+      const list = (br.play_addr && Array.isArray(br.play_addr.url_list)) ? br.play_addr.url_list : [];
+      const urls = sortPlayableUrls(list);
+      if (urls.length === 0) continue;
+      out.push({
+        gear: br.gear_name || 'default',
+        bitRate: Number(br.bit_rate) || 0,
+        width: Number(br.play_addr && br.play_addr.width) || Number(video.width) || 720,
+        height: Number(br.play_addr && br.play_addr.height) || Number(video.height) || 1280,
+        durationMs: Number(video.duration) || 0,
+        isH265: isH265Gear(br),
+        urls: urls,
+        cdnUrl: urls[0]
+      });
+    }
+  }
+  // Fallback play_addr
+  if (video.play_addr && Array.isArray(video.play_addr.url_list) && video.play_addr.url_list.length > 0) {
+    const fbUrls = sortPlayableUrls(video.play_addr.url_list);
+    if (fbUrls.length > 0) {
+      out.push({
+        gear: 'fallback',
+        bitRate: 0,
+        width: Number(video.width) || 720,
+        height: Number(video.height) || 1280,
+        durationMs: Number(video.duration) || 0,
+        isH265: false,
+        urls: fbUrls,
+        cdnUrl: fbUrls[0]
+      });
+    }
+  }
+  return out;
+}
+
+// Keep unused import check happy
+export { varintEncodeStr };

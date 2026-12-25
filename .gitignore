@@ -1,0 +1,25 @@
+# 依赖与构建产物
+node_modules/
+.falcon_/
+.falcon_tmp/
+.tmpbuild/
+*.log
+
+# 本地设备画像、真机截图与取证（可能包含设备标识、账号信息或网络信息）
+profiles/
+shots/
+.tmp/
+.deploy/
+
+# 中间迭代构建产物（仅发布件 PenDouyin.amr 入库）
+8002*.amr
+8080*.amr
+
+# 编辑器与系统文件
+.DS_Store
+Thumbs.db
+*.swp
+
+# Python 缓存
+__pycache__/
+*.pyc

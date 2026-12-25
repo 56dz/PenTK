@@ -1,0 +1,51 @@
+// Playback & UX preferences for PenDouyin.
+import { getJson, setJson, KEYS } from './storage.js';
+
+export const DEFAULT_VIDEO_SETTINGS = {
+  quality: '720p',          // '540p' | '720p' | '1080p'
+  autoPlayNext: true,       // Douyin-style auto-advance on video end
+  autoRotatePortrait: false,// Default landscape theater; toggleable to 90° vertical grip
+  fpsCap: 0                 // 0 (unlimited) | 30 | 60
+};
+
+export function normalizeVideoSettings(raw) {
+  const o = raw && typeof raw === 'object' ? raw : {};
+  const q = o.quality === '540p' || o.quality === '1080p' ? o.quality : '720p';
+  const fps = Number(o.fpsCap) === 30 ? 30 : Number(o.fpsCap) === 60 ? 60 : 0;
+  return {
+    quality: q,
+    autoPlayNext: o.autoPlayNext !== false,
+    autoRotatePortrait: o.autoRotatePortrait === true,
+    fpsCap: fps
+  };
+}
+
+export async function loadVideoSettings() {
+  const raw = await getJson(KEYS.settings, null);
+  return normalizeVideoSettings(raw);
+}
+
+export function saveVideoSettings(s) {
+  return setJson(KEYS.settings, normalizeVideoSettings(s));
+}
+
+export function isAutoRotatePortrait(s) {
+  return !!(s && s.autoRotatePortrait === true);
+}
+
+export function videoFpsCapFor(s) {
+  return (s && Number(s.fpsCap) > 0) ? Number(s.fpsCap) : 0;
+}
+
+export function nextQuality(cur) {
+  if (cur === '540p') return '720p';
+  if (cur === '720p') return '1080p';
+  return '540p';
+}
+
+export function nextFpsCap(cur) {
+  const n = Number(cur) || 0;
+  if (n === 0) return 30;
+  if (n === 30) return 60;
+  return 0;
+}

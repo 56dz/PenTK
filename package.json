@@ -1,0 +1,36 @@
+{
+  "name": "pendouyin",
+  "appName": "抖音",
+  "appid": "8002026122400001",
+  "version": "1.0.0",
+  "icon": "app_icon_note.png",
+  "description": "PenTK / 抖音（有道词典笔 X6 Pro / X7 / X7 Pro）：参考抖音网页版深色风格，支持推荐与关注上下滑、精选探索、评论与回复、作者主页、扫码登录/短信验证、私信与硬解播放",
+  "quickjs": {
+    "version": "20200705",
+    "bigNum": false
+  },
+  "simulator": {
+    "path": "",
+    "page": ""
+  },
+  "single-js-bundle": false,
+  "scripts": {
+    "build": "node ../../env/node_modules/aiot-vue-cli/src/cli.js -q -p",
+    "build:plain": "node ../../env/node_modules/aiot-vue-cli/src/cli.js -p",
+    "native": "powershell -NoProfile -ExecutionPolicy Bypass -File native/build.ps1",
+    "test": "node test/run.js",
+    "smoke": "node test/live_smoke.mjs",
+    "icons": "uv run --with pillow python tools/make_icons.py",
+    "deploy": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/deploy.ps1"
+  },
+  "keywords": [
+    "youdao",
+    "dictionary-pen",
+    "falcon",
+    "miniapp",
+    "douyin"
+  ],
+  "dependencies": {
+    "falcon-ui": "1.0.3"
+  }
+}

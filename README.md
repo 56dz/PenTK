@@ -1,0 +1,103 @@
+# PenTK (PenDouyin)
+
+面向网易有道词典笔（**X6 Pro / X7 / X7 Pro**，RK3562，aarch64）的抖音第三方客户端，参考抖音网页版深色沉浸视觉风格，运行于有道 **Falcon 小程序框架**（Vue 2 + QuickJS + Native C GStreamer/MPP/DRM 播放器）。
+
+![version](https://img.shields.io/badge/version-1.0.0-FE2C55)
+![platform](https://img.shields.io/badge/platform-Youdao%20X6%20Pro%20%7C%20X7%20%7C%20X7%20Pro-blue)
+![license](https://img.shields.io/badge/license-GPL--3.0-green)
+
+---
+
+## 核心特性
+
+- **启动直达刷视频（推荐 / 关注）**：打开应用直接进入推荐视频流并自动起播，支持上下滑动切换视频、双击暂停/播放；默认隐藏底部悬浮进度条，单击显示并在 5 秒无操作后自动隐藏。
+- **抖音网页版深色风格与过渡动画**：右侧悬浮互动栏（头像关注、点赞、评论、收藏、分享信息）、评论与楼中楼抽屉、作者主页均具备平滑过渡动画。
+- **精选探索与搜索**：多列自适应视频卡片网格，支持关键词搜索与点击播放。
+- **账号体系与互动**：支持抖音 App 扫码登录与二次短信验证（MFA），登录后自动同步个人推荐流，支持点赞、取消点赞、收藏与关注操作；「我的」页面默认展示个人作品。
+- **私信系统**：支持好友会话列表与昵称/头像解析、历史消息按时间顺序（旧在上、新在下）排布，进入默认定位至最新消息并支持上滑加载历史记录，支持转发视频卡片与表情包展示及发送文本消息。
+- **多机型自适应与原生硬解播放**：
+  - `src/services/device_profile.js` 与 `src/services/layout.js` 自动识别 X6 Pro（`960×266`）、X7（`960×266`）与 X7 Pro（`936×280`）的视口和面板偏移。
+  - 原生模块 `libjsapi_dyhttp.so`（基于 `libcurl` 的异步网络与 Cookie/二进制响应支持）和 `libjsapi_player2.so`（基于 GStreamer + Rockchip MPP 硬解 + DRM/KMS 硬件视频平面直出）。
+
+---
+
+## 目录结构
+
+```text
+PenTK/
+├── src/
+│   ├── app.js                  # 小程序入口与设备视口初始化
+│   ├── app.json                # Falcon 页面配置
+│   ├── base-page.js            # 页面基类与公共辅助
+│   ├── pages/index/            # 单页主视图（推荐 / 关注 / 精选 / 私信 / 我的 / 设置）
+│   ├── services/
+│   │   ├── douyin/             # 抖音 Web API 客户端、签名（a_bogus / passport）、Protobuf 与数据规范化
+│   │   ├── device_profile.js   # X6 Pro / X7 / X7 Pro 运行时硬件探测
+│   │   ├── layout.js           # 多机型视口与栅格几何计算
+│   │   ├── player.js           # 原生播放器桥接与状态管理
+│   │   ├── play_session.js     # 播放会话调度与起播控制
+│   │   ├── screen.js           # 屏幕方向、视频平面矩形与显示辅助
+│   │   └── storage.js          # 本地配置与登录态持久化
+│   ├── assets/icons/           # 应用内 UI 图标
+│   └── styles/                 # LESS 样式（var.less / base.less）
+├── native/                     # Native C JSAPI 源码（dyhttp / player2）与交叉编译脚本
+├── libs/                       # 预编译 aarch64 动态库（多机型目录镜像）
+├── test/                       # Node 单元测试（test/run.js）与在线冒烟测试
+├── tools/                      # 图标生成、ELF 校验与 ADB 部署脚本
+├── app_icon_note.png           # 透明底无黑边音符桌面图标
+├── PenDouyin.amr               # 预构建安装包
+├── package.json
+└── LICENSE
+```
+
+---
+
+## 开发、构建与部署
+
+### 运行单元测试
+
+```bash
+npm test
+```
+
+### 交叉编译原生 `.so` 模块（需安装 `uv`）
+
+```bash
+npm run native
+```
+
+### 构建 `.amr` 安装包
+
+Falcon 打包工具链（`aiot-vue-cli`）依赖 **Node 18**。确保已配置 `aiot-vue-cli` 路径后执行：
+
+```bash
+npm run build
+```
+
+或使用部署脚本一键构建并安装到已连接 ADB 的词典笔（可通过环境变量 `DY_ADB`、`NODE18_EXE`、`AIOT_VUE_CLI` 指定路径）：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/deploy.ps1
+```
+
+直接安装预构建包：
+
+```bash
+adb push PenDouyin.amr /tmp/PenDouyin.amr
+adb shell "miniapp_cli install /tmp/PenDouyin.amr"
+adb shell "miniapp_cli start 8002026122400001 index"
+```
+
+---
+
+## 机型兼容性说明
+
+- **有道词典笔 X6 Pro（`960×266`）**：真机完整验证通过（含硬解播放、扫码登录、互动与私信）。
+- **有道词典笔 X7（`960×266`）**：已通过 `dictpen-vm` 验证安装、原生 `.so` 加载、UI 适配与播放管线。
+- **有道词典笔 X7 Pro（`936×280`）**：已通过 `dictpen-vm` 验证安装、`936×280` 适配与原生 `.so` 加载；注意 **X7 Pro OS 4.9.9+** 官方桌面内置云端应用白名单清理机制（`AppWhitelistCleaner`），联网后会自动卸载非官方白名单 `appid` 的侧载小程序。
+
+---
+
+## 许可协议
+
+本项目基于 [GNU General Public License v3.0](LICENSE) 开源。

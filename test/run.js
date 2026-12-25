@@ -1,0 +1,650 @@
+// Comprehensive unit tests + Falcon/Weex/PStore compliance static checks for PenDouyin.
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const ROOT = path.resolve(__dirname, '..');
+
+let passed = 0;
+let failed = 0;
+
+async function test(name, fn) {
+  try {
+    await fn();
+    passed++;
+  } catch (e) {
+    failed++;
+    console.error('FAIL:', name, '\n ', e && e.message ? e.message : e);
+  }
+}
+
+async function main() {
+  const { sm3Hex } = await import('../src/services/douyin/sm3.js');
+  const { sha256Hex, hmacSha256Hex } = await import('../src/services/douyin/sha256.js');
+  const { md5Hex } = await import('../src/services/douyin/md5.js');
+  const {
+    generateABogus,
+    webSignQuery,
+    passportEncrypt,
+    passportAidSign,
+    passportSign,
+    UA_DEFAULT
+  } = await import('../src/services/douyin/sign.js');
+  const {
+    varintEncodeStr,
+    readVarintPair,
+    buildImEnvelope,
+    parseProto,
+    pbInt,
+    pbStr,
+    idField
+  } = await import('../src/services/douyin/protobuf.js');
+  const { buildProfile, playVideoRectsFor } = await import('../src/services/device_profile.js');
+  const { buildLayout } = await import('../src/services/layout.js');
+  const { isStreamEnded, normalizeState } = await import('../src/services/play_session.js');
+
+  const vectors = ['', 'abc', 'hello world', '抖音网页版 X6 Pro 词典笔测试', 'a'.repeat(130)];
+
+  for (const v of vectors) {
+    await test('sm3 matches node:crypto for ' + JSON.stringify(v.slice(0, 12)), () => {
+      const expect = crypto.createHash('sm3').update(v, 'utf8').digest('hex');
+      assert.equal(sm3Hex(v), expect);
+    });
+    await test('sha256 matches node:crypto for ' + JSON.stringify(v.slice(0, 12)), () => {
+      const expect = crypto.createHash('sha256').update(v, 'utf8').digest('hex');
+      assert.equal(sha256Hex(v), expect);
+    });
+    await test('md5 matches node:crypto for ' + JSON.stringify(v.slice(0, 12)), () => {
+      const expect = crypto.createHash('md5').update(v, 'utf8').digest('hex');
+      assert.equal(md5Hex(v), expect);
+    });
+  }
+
+  await test('hmacSha256 matches node:crypto', () => {
+    const key = '1798113600';
+    const msg = '163e7ce78d58971a41f5b969996d85c2';
+    const expect = crypto.createHmac('sha256', key).update(msg).digest('hex');
+    assert.equal(hmacSha256Hex(key, msg), expect);
+  });
+
+  await test('passportEncrypt("39") === "363c"', () => {
+    assert.equal(passportEncrypt('39'), '363c');
+    assert.equal(passportEncrypt('123456'), '343736313033');
+  });
+
+  await test('passportAidSign returns 64-char hex matching node:crypto', () => {
+    const ts = 1798113600;
+    const p = '/passport/web/get_qrcode/';
+    const got = passportAidSign(p, ts, '6383');
+    const prk = crypto.createHmac('sha256', String(ts)).update('163e7ce78d58971a41f5b969996d85c2').digest();
+    const okm = crypto.createHmac('sha256', prk).update(Buffer.from([1])).digest();
+    const exp = crypto.createHmac('sha256', okm).update(`aid=6383&path=${p}&ts=${ts}`).digest('hex');
+    assert.equal(got, exp);
+  });
+
+  await test('passportSign computes deterministic sign and qs', () => {
+    const r = passportSign({ aid: '6383', language: 'zh', msToken: 'ignored' }, { token: 'abc' });
+    assert.equal(r.sign.length, 64);
+    assert.ok(r.qs.length > 0);
+    assert.ok(!r.qs.includes('msToken'));
+  });
+
+  await test('generateABogus deterministic with fixed rand/now/counter', () => {
+    const a1 = generateABogus('aid=6383&count=10', '', UA_DEFAULT, 'www.douyin.com', {
+      rand: () => 0.42, now: 1798113600123, counter: 5
+    });
+    const a2 = generateABogus('aid=6383&count=10', '', UA_DEFAULT, 'www.douyin.com', {
+      rand: () => 0.42, now: 1798113600123, counter: 5
+    });
+    assert.equal(a1, a2);
+    assert.ok(a1.length > 80 && a1.length < 300, 'unexpected a_bogus len ' + a1.length);
+  });
+
+  await test('webSignQuery matches exact MD5 formula', () => {
+    const q = 'aid=6383&aweme_id=7518425';
+    const ts = 1798113600;
+    const uifid = 'uif_test';
+    const res = webSignQuery(q, uifid, ts);
+    const canon = 'aid=6383&aweme_id=7518425&uifid=uif_test&timestamp=1798113600';
+    const exp = crypto.createHash('md5').update(`${uifid}_${ts}_A96D855A08C0A9707F8BEF0D9A527E4E_${canon}`).digest('hex');
+    assert.equal(res, `${canon}&x-secsdk-web-signature=${exp}`);
+  });
+
+  await test('protobuf 64-bit varint roundtrip > 2^53', () => {
+    const big = '7518425123456789012';
+    const enc = varintEncodeStr(big);
+    const dec = readVarintPair(enc, 0);
+    assert.equal(dec.str, big);
+    assert.equal(dec.next, enc.length);
+  });
+
+  await test('protobuf buildImEnvelope and parseProto roundtrip', () => {
+    const body = new Uint8Array([
+      ...pbStr(1, '0:1:123:456'),
+      ...pbInt(3, '7518425123456789012', true)
+    ]);
+    const env = buildImEnvelope(301, 1, body, UA_DEFAULT);
+    const parsed = parseProto(env);
+    assert.equal(parsed[1].num, 301);
+    assert.equal(parsed[6].num, 1);
+    const reqBody = parseProto(parsed[8]);
+    const inner = parseProto(reqBody[301]);
+    assert.equal(idField(inner[3]), '7518425123456789012');
+  });
+
+  await test('device_profile X6 Pro 960x266 & Douyin Web layout math', () => {
+    const p = buildProfile({ env: { width: 480, height: 960, model: 'YDPX6 Pro' } });
+    assert.equal(p.cfg.width, 960);
+    assert.equal(p.cfg.height, 266);
+    assert.equal(p.planeId, 76);
+    assert.equal(p.panelXOffset, 107);
+    const L = buildLayout(960, 266);
+    assert.equal(L.play.left + L.play.mid + L.play.right, 960);
+    assert.equal(L.nav + L.douyin.wideLeftW + L.douyin.wideVideoW + L.douyin.wideRightW, 960);
+    assert.equal(L.nav + L.douyin.drawerLeftW + L.douyin.drawerVideoW + L.douyin.drawerRightW + L.douyin.drawerW, 960);
+    assert.equal(L.douyin.stageH, 266);
+    assert.equal(L.douyin.stageHBar + L.douyin.barH, 266);
+    assert.equal(L.douyin.videoBoxWide.height, 266);
+    assert.equal(L.douyin.videoBoxDrawer.height, 266);
+    const rects = playVideoRectsFor(1280, 720, p, false, L.douyin.videoBoxWide, false);
+    assert.ok(rects.physical.width > 0 && rects.physical.height > 0);
+    const rectsDrawer = playVideoRectsFor(720, 1280, p, false, L.douyin.videoBoxDrawer, false);
+    assert.ok(rectsDrawer.physical.width > 0 && rectsDrawer.physical.height > 0);
+  });
+
+  await test('play_session state & end detectors', () => {
+    assert.equal(normalizeState('playing'), 'playing');
+    assert.equal(normalizeState('stopped'), 'idle');
+    assert.equal(normalizeState('mystery'), 'error');
+    assert.equal(isStreamEnded({ positionMs: 14500 }, 15000), true);
+    assert.equal(isStreamEnded({ positionMs: 5000 }, 15000), false);
+  });
+
+  await test('DouyinClient follow/feed signing, pagination, and aweme normalization', async () => {
+    const { DouyinClient } = await import('../src/services/douyin/client.js');
+    const { setHttpTransport } = await import('../src/services/douyin/http.js');
+    const { normalizeFollowFeedItems } = await import('../src/services/douyin/normalize.js');
+    const calls = [];
+    setHttpTransport(async (req) => {
+      calls.push(req);
+      if (req.url.startsWith('https://live.douyin.com/')) {
+        return { status: 404, headersMap: {}, setCookies: ['UIFID_TEMP=uif_follow_1; Path=/'], body: 'not found', buf: null };
+      }
+      if (req.url.includes('/aweme/v1/web/follow/feed/')) {
+        return {
+          status: 200,
+          headersMap: {},
+          setCookies: [],
+          body: JSON.stringify({
+            status_code: 0,
+            has_more: 1,
+            cursor: 1798176100615,
+            level: 1,
+            data: [
+              {
+                feed_type: 1,
+                aweme: {
+                  aweme_id: '7710001',
+                  desc: 'Followed creator video',
+                  author: { nickname: 'CreatorA', uid: '10', sec_uid: 'sec10', follow_status: 1 },
+                  statistics: { digg_count: 55, comment_count: 3, collect_count: 2 },
+                  video: {
+                    width: 1280,
+                    height: 720,
+                    duration: 20000,
+                    cover: { url_list: ['https://p3.douyinpic.com/c.jpeg'] },
+                    play_addr: { url_list: ['https://v11-weba.douyinvod.com/v1.mp4'] }
+                  }
+                }
+              },
+              { feed_type: 2, web_live: { room_id: 'live1' } }
+            ]
+          }),
+          buf: null
+        };
+      }
+      return { status: 200, headersMap: {}, setCookies: [], body: '{}', buf: null };
+    });
+    try {
+      const c = new DouyinClient({ cookies: { sessionid: 'sid_test', ttwid: 'tt_test' } });
+      const res1 = await c.getFollowFeed({ cursor: 0, level: 1, count: 20, pullType: 0 });
+      const c1 = calls.find((x) => x.url.includes('/aweme/v1/web/follow/feed/'));
+      assert.ok(c1, 'follow/feed called');
+      assert.equal(c1.method, 'GET');
+      assert.ok(c1.url.includes('cursor=0'), 'page 1 cursor=0');
+      assert.ok(c1.url.includes('pull_type=0'), 'page 1 pull_type=0');
+      assert.ok(c1.url.includes('x-secsdk-web-signature='), 'follow/feed websigned');
+      const items = normalizeFollowFeedItems(res1);
+      assert.equal(items.length, 1, 'live card skipped, video normalized');
+      assert.equal(items[0].id, '7710001');
+      assert.equal(items[0].followed, true);
+
+      await c.getFollowFeed({ cursor: res1.cursor, level: res1.level, count: 20, pullType: 2 });
+      const c2 = calls.filter((x) => x.url.includes('/aweme/v1/web/follow/feed/'))[1];
+      assert.ok(c2.url.includes('cursor=1798176100615'), 'page 2 cursor passed');
+      assert.ok(c2.url.includes('pull_type=2'), 'page 2 pull_type=2');
+    } finally {
+      setHttpTransport(null);
+    }
+  });
+
+  await test('DouyinClient tab/feed, module/feed, ensureUifid, and write-op signing', async () => {
+    const { DouyinClient } = await import('../src/services/douyin/client.js');
+    const { setHttpTransport } = await import('../src/services/douyin/http.js');
+    const calls = [];
+    setHttpTransport(async (req) => {
+      calls.push(req);
+      if (req.url.startsWith('https://live.douyin.com/')) {
+        return { status: 404, headersMap: {}, setCookies: ['UIFID_TEMP=uif_mock_123; Path=/'], body: 'not found', buf: null };
+      }
+      if (req.url.includes('/aweme/v1/web/tab/feed/')) {
+        return { status: 200, headersMap: {}, setCookies: [], body: JSON.stringify({ status_code: 0, aweme_list: [] }), buf: null };
+      }
+      if (req.url.includes('/aweme/v2/web/module/feed/')) {
+        return { status: 200, headersMap: {}, setCookies: [], body: JSON.stringify({ status_code: 0, aweme_list: [] }), buf: null };
+      }
+      if (req.url.includes('/aweme/v1/web/commit/item/digg/')) {
+        return { status: 200, headersMap: {}, setCookies: [], body: JSON.stringify({ status_code: 0, is_digg: 0 }), buf: null };
+      }
+      if (req.url.includes('/aweme/v1/web/aweme/collect/')) {
+        return { status: 200, headersMap: {}, setCookies: [], body: JSON.stringify({ status_code: 0 }), buf: null };
+      }
+      if (req.url.includes('/aweme/v1/web/commit/follow/user/')) {
+        return {
+          status: 200,
+          headersMap: { 'x-tt-verify-passport-decision': JSON.stringify({ account_flow: 'verify', encrypt_uid: 'enc123' }) },
+          setCookies: [],
+          body: '',
+          buf: null
+        };
+      }
+      return { status: 200, headersMap: {}, setCookies: [], body: '{}', buf: null };
+    });
+    try {
+      const c = new DouyinClient({ cookies: { sessionid: 'sid_test', ttwid: 'tt_test' } });
+      c.selfUid = '123456';
+      await c.getTabFeed({ count: 10, refreshIndex: 1 });
+      const tabCall = calls.find((x) => x.url.includes('/aweme/v1/web/tab/feed/'));
+      assert.ok(tabCall, 'tab/feed called');
+      assert.equal(tabCall.method, 'GET');
+      assert.ok(tabCall.url.includes('video_type_select=1'), 'video_type_select=1 present');
+      assert.ok(tabCall.url.includes('x-secsdk-web-signature='), 'tab/feed websigned');
+      assert.equal(c.jar.uifid, 'uif_mock_123');
+
+      await c.getModuleFeed({ count: 16, refreshIndex: 1 });
+      const modCall = calls.find((x) => x.url.includes('/aweme/v2/web/module/feed/'));
+      assert.ok(modCall, 'module/feed called');
+      assert.ok(modCall.url.includes('use_lite_type=0'), 'module/feed uses full feed (use_lite_type=0)');
+
+      const diggRes = await c.diggAweme('7700001', { diggType: 1 });
+      assert.equal(diggRes.ok, true);
+      const diggCall = calls.find((x) => x.url.includes('/aweme/v1/web/commit/item/digg/'));
+      assert.ok(diggCall.url.startsWith('https://www-hj.douyin.com/'), 'digg uses www-hj');
+      assert.ok(diggCall.url.includes('&uid=' + md5Hex('123456')), 'digg appends md5 uid after a_bogus');
+
+      const colRes = await c.collectAweme('7700001', { action: 1 });
+      assert.equal(colRes.ok, true);
+
+      const folRes = await c.followUser({ userId: '999', secUserId: 'sec999', actionType: 1 });
+      assert.equal(folRes.ok, false);
+      assert.equal(folRes.needMfa, true);
+      assert.equal(folRes.verifyDecision.encrypt_uid, 'enc123');
+    } finally {
+      setHttpTransport(null);
+    }
+  });
+
+  await test('extractVideoPlayUrls deprioritizes web-prime and normalizeAweme prefers JPEG covers', async () => {
+    const { extractVideoPlayUrls } = await import('../src/services/douyin/client.js');
+    const { normalizeAweme } = await import('../src/services/douyin/normalize.js');
+    const sample = {
+      aweme_id: '7701234',
+      desc: 'CS2 test',
+      author: { nickname: 'Tester', uid: '1', sec_uid: 's1' },
+      statistics: { digg_count: 10, comment_count: 2, collect_count: 3 },
+      video: {
+        width: 1920,
+        height: 1080,
+        duration: 30000,
+        cover: { url_list: ['https://p3.douyinpic.com/a.webp', 'https://p3.douyinpic.com/a.jpeg?x=1'] },
+        bit_rate: [{
+          gear_name: 'normal_720_0',
+          bit_rate: 1200000,
+          is_h265: 0,
+          play_addr: {
+            width: 1280,
+            height: 720,
+            url_list: [
+              'https://v26-web-prime.douyinvod.com/v?tk=webid',
+              'https://www.douyin.com/aweme/v1/play/?video_id=123'
+            ]
+          }
+        }]
+      }
+    };
+    const urls = extractVideoPlayUrls(sample);
+    assert.equal(urls[0].urls[0], 'https://www.douyin.com/aweme/v1/play/?video_id=123');
+    const norm = normalizeAweme(sample);
+    assert.equal(norm.cover, 'https://p3.douyinpic.com/a.jpeg?x=1');
+  });
+
+  await test('IM peer resolution, message normalization (video/sticker/system), and multi-aweme hydration', async () => {
+    const {
+      normalizeImUser,
+      resolveImPeer,
+      normalizeImMessage,
+      applyImAwemeDetail,
+      formatImMessageText
+    } = await import('../src/services/douyin/normalize.js');
+
+    const u = normalizeImUser({
+      uid: '20001',
+      sec_uid: 'MS4w_peer',
+      nickname: '原始昵称',
+      remark_name: '好友备注',
+      avatar_thumb: { url_list: ['https://p3.douyinpic.com/a.webp', 'https://p3.douyinpic.com/a.jpeg'] }
+    });
+    assert.equal(u.displayName, '好友备注');
+    assert.equal(u.avatar, 'https://p3.douyinpic.com/a.jpeg');
+
+    const peer1 = resolveImPeer({
+      conversationId: '0:1:10001:20001',
+      conversationType: 1,
+      participants: [
+        { uid: '10001', secUid: 'MS4w_me' },
+        { uid: '20001', secUid: 'MS4w_peer' }
+      ]
+    }, '10001');
+    assert.equal(peer1.isGroup, false);
+    assert.equal(peer1.peerUid, '20001');
+    assert.equal(peer1.peerSecUid, 'MS4w_peer');
+
+    const peerGroup = resolveImPeer({
+      conversationId: '100:2:999',
+      conversationType: 2,
+      coreInfo: { name: '硬件交流群', icon: 'https://p3.douyinpic.com/g.png' }
+    }, '10001');
+    assert.equal(peerGroup.isGroup, true);
+    assert.equal(peerGroup.groupName, '硬件交流群');
+
+    // Shared video (msgType 8, aweType 800) prefers JPEG cover
+    const vMsg = normalizeImMessage({
+      serverMessageId: '9001',
+      messageType: 8,
+      senderUid: '20001',
+      timestampMs: 1700000000000,
+      content: {
+        aweType: 800,
+        itemId: '7701234',
+        content_title: '测试转发视频标题',
+        content_name: '硬核UP',
+        cover_url: {
+          url_list: [
+            'https://p26-sign.douyinpic.com/obj/raw_webp_noext',
+            'https://p11-sign.douyinpic.com/obj/foo~tplv-dy-im-sharing.jpeg'
+          ]
+        }
+      }
+    }, { selfUid: '10001', senderName: '好友备注', peerName: '好友备注' });
+    assert.equal(vMsg.kind, 'video');
+    assert.equal(vMsg.itemId, '7701234');
+    assert.equal(vMsg.mediaBadge, '视频');
+    assert.equal(vMsg.cover, 'https://p11-sign.douyinpic.com/obj/foo~tplv-dy-im-sharing.jpeg');
+    assert.equal(vMsg.authorName, '@硬核UP');
+    assert.equal(vMsg.senderLabel, '好友备注');
+
+    const hydrated = applyImAwemeDetail(vMsg, {
+      id: '7701234',
+      cover: 'https://p3.douyinpic.com/hydrated.jpeg',
+      durationMs: 83000,
+      durationText: '01:23',
+      playUrls: [{ urls: ['https://v11.douyinvod.com/a.mp4'] }]
+    });
+    assert.equal(hydrated.durationText, '01:23');
+    assert.ok(hydrated.aweme);
+
+    // Custom GIF sticker (msgType 5, aweType 501) and built-in PNG sticker (507)
+    const gifSticker = normalizeImMessage({
+      serverMessageId: '9002',
+      messageType: 5,
+      senderUid: '20001',
+      content: {
+        aweType: 501,
+        width: 300,
+        height: 216,
+        url: { url_list: ['https://p11-sign.douyinpic.com/obj/tos-cn-o-0812/abc123'] }
+      }
+    }, { selfUid: '10001', senderName: '好友备注' });
+    assert.equal(gifSticker.kind, 'sticker');
+    assert.equal(gifSticker.stickerCompact, false);
+    assert.equal(gifSticker.stickerUrl, 'https://p11-sign.douyinpic.com/obj/tos-cn-o-0812/abc123');
+
+    const pngSticker = normalizeImMessage({
+      serverMessageId: '9003',
+      messageType: 5,
+      senderUid: '10001',
+      content: {
+        aweType: 507,
+        display_name: '[星星]',
+        width: 100,
+        height: 100,
+        url: { url_list: ['https://p26-sign.douyinpic.com/obj/tos-cn-o-0812/star'] }
+      }
+    }, { selfUid: '10001', senderName: '我' });
+    assert.equal(pngSticker.kind, 'sticker');
+    assert.equal(pngSticker.isMe, true);
+    assert.equal(pngSticker.stickerCompact, true);
+    assert.equal(pngSticker.stickerName, '[星星]');
+
+    // System template message & preview text
+    const sysMsg = normalizeImMessage({
+      serverMessageId: '9004',
+      messageType: 1,
+      senderUid: '20001',
+      content: {
+        aweType: 126,
+        tips: '{1} 拍了拍你 {2}',
+        template: [
+          { key: 1, name: '对方', extra: { use_peer_user_name: '1' } },
+          { key: 2, name: '一下' }
+        ]
+      }
+    }, { selfUid: '10001', peerName: '好友备注' });
+    assert.equal(sysMsg.kind, 'system');
+    assert.equal(sysMsg.bodyText, '好友备注 拍了拍你 一下');
+    assert.equal(formatImMessageText({ aweType: 800, itemId: '1', content_title: '演示' }, 8), '[视频] 演示');
+    assert.equal(formatImMessageText({ duration: 2400 }, 17), '[语音 2秒]');
+  });
+
+  await test('DouyinClient IM init participants/coreInfo, spotlight/relation, and multi/aweme/detail', async () => {
+    const { DouyinClient } = await import('../src/services/douyin/client.js');
+    const { setHttpTransport } = await import('../src/services/douyin/http.js');
+    const { pbBytes } = await import('../src/services/douyin/protobuf.js');
+    const { concatBytes } = await import('../src/services/douyin/utf8.js');
+
+    // Build mock imGetInit (cmd 2043) protobuf response with participants (field 6) + coreInfo (field 50)
+    const p1 = concatBytes([pbInt(1, '10001', true), pbStr(5, 'MS4w_me')]);
+    const p2 = concatBytes([pbInt(1, '20001', true), pbStr(5, 'MS4w_peer')]);
+    const f6 = concatBytes([pbBytes(1, p1), pbBytes(1, p2)]);
+    const f50 = concatBytes([pbStr(5, '测试群'), pbStr(7, 'https://p3.douyinpic.com/g.png')]);
+    const conv = concatBytes([
+      pbStr(1, '0:1:10001:20001'),
+      pbInt(2, '7712345678901234567', true),
+      pbInt(3, 1, true),
+      pbStr(4, 'tkt_1'),
+      pbBytes(6, f6),
+      pbBytes(50, f50)
+    ]);
+    const entry = pbBytes(1, conv);
+    const cmdBody = pbBytes(1, entry);
+    const respEnv = concatBytes([pbInt(3, 0, true), pbBytes(6, pbBytes(2043, cmdBody))]);
+
+    const calls = [];
+    setHttpTransport(async (req) => {
+      calls.push(req);
+      if (req.url.includes('live.douyin.com')) {
+        return { status: 200, headersMap: {}, setCookies: ['UIFID_TEMP=uif_im_1; Path=/'], body: '', buf: null };
+      }
+      if (req.url.includes('/v1/message/get_message_by_init')) {
+        return { status: 200, headersMap: {}, setCookies: [], body: '', buf: respEnv };
+      }
+      if (req.url.includes('/v1/message/get_by_conversation')) {
+        const m1 = concatBytes([
+          pbStr(1, '0:1:10001:20001'),
+          pbInt(2, 1, true),
+          pbInt(3, '7723087859599033893', true),
+          pbInt(4, '1672502454170000', true),
+          pbInt(5, '7712345678901234567', true),
+          pbInt(6, 7, true),
+          pbInt(7, '20001', true),
+          pbStr(8, JSON.stringify({ text: '早一点的消息' })),
+          pbInt(10, 1798171522614, true)
+        ]);
+        const hBody = concatBytes([
+          pbBytes(1, m1),
+          pbInt(2, '1672502454170000', true),
+          pbInt(3, 1, true)
+        ]);
+        const hEnv = concatBytes([pbInt(3, 0, true), pbBytes(6, pbBytes(301, hBody))]);
+        return { status: 200, headersMap: {}, setCookies: [], body: '', buf: hEnv };
+      }
+      if (req.url.includes('/aweme/v1/web/im/spotlight/relation')) {
+        return {
+          status: 200,
+          headersMap: {},
+          setCookies: [],
+          body: JSON.stringify({ followings: [{ uid: '20001', sec_uid: 'MS4w_peer', nickname: 'Alice', remark_name: '阿狸' }] }),
+          buf: null
+        };
+      }
+      if (req.url.includes('/aweme/v1/web/multi/aweme/detail/')) {
+        return {
+          status: 200,
+          headersMap: {},
+          setCookies: [],
+          body: JSON.stringify({ aweme_details: [{ aweme_id: '7701234', desc: 'Hi' }] }),
+          buf: null
+        };
+      }
+      return { status: 200, headersMap: {}, setCookies: [], body: '{}', buf: null };
+    });
+    try {
+      const c = new DouyinClient({ cookies: { sessionid: 'sid_test', ttwid: 'tt_test' } });
+      const init = await c.imGetInit();
+      assert.equal(init.conversations.length, 1);
+      assert.equal(init.conversations[0].participants.length, 2);
+      assert.equal(init.conversations[0].participants[1].uid, '20001');
+      assert.equal(init.conversations[0].participants[1].secUid, 'MS4w_peer');
+      assert.equal(init.conversations[0].coreInfo.name, '测试群');
+
+      const rel = await c.imGetSpotlightRelation();
+      assert.equal(rel.followings.length, 1);
+      assert.equal(rel.followings[0].remark_name, '阿狸');
+
+      const multi = await c.getMultiAwemeDetail(['7701234', '7701234'], { conversationShortId: '7712345678901234567' });
+      assert.equal(multi.aweme_details.length, 1);
+      const multiCall = calls.find((x) => x.url.includes('/aweme/v1/web/multi/aweme/detail/'));
+      assert.equal(multiCall.method, 'POST');
+      assert.ok(multiCall.url.includes('aweme_ids=%5B7701234%5D'), 'multi aweme_ids deduped and encoded');
+      assert.ok(multiCall.url.includes('origin_type=chat'), 'origin_type=chat set');
+
+      const hist = await c.imGetConversationHistory('0:1:10001:20001', {
+        conversationShortId: '7712345678901234567',
+        conversationType: 1,
+        anchorIndex: '0',
+        count: 20
+      });
+      assert.equal(hist.messages.length, 1);
+      assert.equal(hist.messages[0].indexInConversationStr, '1672502454170000');
+      assert.equal(hist.nextIndex, '1672502454170000');
+      assert.equal(hist.hasMore, true);
+    } finally {
+      setHttpTransport(null);
+    }
+  });
+
+  // ---- Static Falcon/Weex/PStore compliance checks ----
+  const srcFiles = [];
+  function walk(dir) {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) walk(full);
+      else if (/\.(js|vue|less)$/.test(ent.name)) srcFiles.push(full);
+    }
+  }
+  walk(path.join(ROOT, 'src'));
+
+  await test('compliance: no font-size/line-height in px', () => {
+    const lessFiles = srcFiles.filter((f) => f.endsWith('.less'));
+    for (const f of lessFiles) {
+      const txt = fs.readFileSync(f, 'utf8');
+      assert.equal(/font-size:[^;]*px/.test(txt), false, `font-size px in ${f}`);
+      assert.equal(/line-height:[^;]*px/.test(txt), false, `line-height px in ${f}`);
+    }
+  });
+
+  function stripComments(text) {
+    return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+  }
+
+  await test('compliance: no flex: 1 shorthand in LESS', () => {
+    for (const f of srcFiles.filter((x) => x.endsWith('.less'))) {
+      const txt = stripComments(fs.readFileSync(f, 'utf8'));
+      assert.equal(/\bflex\s*:\s*1\b/.test(txt), false, `flex: 1 found in ${f}`);
+    }
+  });
+
+  await test('compliance: no position:absolute or z-index in LESS', () => {
+    for (const f of srcFiles.filter((x) => x.endsWith('.less'))) {
+      const txt = stripComments(fs.readFileSync(f, 'utf8'));
+      assert.equal(/position\s*:\s*absolute/.test(txt), false, `position:absolute in ${f}`);
+      assert.equal(/z-index\s*:/.test(txt), false, `z-index in ${f}`);
+    }
+  });
+
+  await test('compliance: single-class selectors only in LESS', () => {
+    const txt = fs.readFileSync(path.join(ROOT, 'src/styles/base.less'), 'utf8');
+    const lines = txt.split(/\r?\n/);
+    for (const line of lines) {
+      const t = line.trim();
+      if (t.startsWith('//') || t.startsWith('/*') || t.startsWith('*') || t.startsWith('@')) continue;
+      if (t.endsWith('{')) {
+        const sel = t.slice(0, -1).trim();
+        assert.equal(/\.[a-z0-9_-]+\s+\.[a-z0-9_-]+/i.test(sel), false, `descendant selector: ${sel}`);
+        assert.equal(/\.[a-z0-9_-]+\.[a-z0-9_-]+/i.test(sel), false, `compound selector: ${sel}`);
+      }
+    }
+  });
+
+  await test('compliance: no BigInt in src/', () => {
+    for (const f of srcFiles.filter((x) => x.endsWith('.js') || x.endsWith('.vue'))) {
+      const txt = stripComments(fs.readFileSync(f, 'utf8'));
+      assert.equal(/\bBigInt\b/.test(txt), false, `BigInt found in ${f}`);
+    }
+  });
+
+  await test('compliance: every .vue has <style lang="less" scoped>@import "base.less";', () => {
+    for (const f of srcFiles.filter((x) => x.endsWith('.vue'))) {
+      const txt = fs.readFileSync(f, 'utf8');
+      assert.ok(txt.includes('<style lang="less" scoped>@import "base.less";</style>'), `missing style block in ${f}`);
+    }
+  });
+
+  await test('compliance: no emoji in .vue templates', () => {
+    const emojiRe = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u;
+    for (const f of srcFiles.filter((x) => x.endsWith('.vue'))) {
+      const txt = fs.readFileSync(f, 'utf8');
+      const m = txt.match(emojiRe);
+      assert.equal(m, null, `emoji ${m && m[0]} found in ${f}`);
+    }
+  });
+
+  console.log(`\nUnit tests complete: ${passed} passed, ${failed} failed.`);
+  if (failed > 0) process.exit(1);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

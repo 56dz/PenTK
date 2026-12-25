@@ -1,0 +1,297 @@
+// Douyin playback session orchestrator (pure state normalization + player2 session control).
+import { ensureProfile, playVideoRectsFor } from './device_profile.js';
+import { UA_DEFAULT } from './douyin/sign.js';
+import { pickVideoGear } from './douyin/normalize.js';
+import { videoFpsCapFor } from './video_settings.js';
+
+export const SEEK_STEP_MS = 10000;
+export const END_TAIL_MS = 1000;
+export const END_TAIL_FLOOR_MS = 400;
+export const END_TAIL_SHARE = 0.04;
+export const END_DEAD_TAIL_MS = 3000;
+
+export function num(v, dflt) {
+  const d = typeof dflt === 'number' ? dflt : 0;
+  const n = typeof v === 'number' ? v : (typeof v === 'string' && v !== '' ? Number(v) : NaN);
+  return isFinite(n) && n >= 0 ? n : d;
+}
+
+export function numSigned(v, dflt) {
+  const d = typeof dflt === 'number' ? dflt : 0;
+  if (typeof v === 'number') return isFinite(v) ? v : d;
+  if (v === null || v === undefined || v === '') return d;
+  const n = Number(v);
+  return isFinite(n) ? n : d;
+}
+
+export function numLatency(v) {
+  if (typeof v === 'number') return isFinite(v) ? v : -1;
+  if (v === null || v === undefined || v === '') return -1;
+  const n = Number(v);
+  return isFinite(n) ? n : -1;
+}
+
+const KNOWN_STATES = {
+  idle: 'idle',
+  opening: 'opening',
+  playing: 'playing',
+  paused: 'paused',
+  seeking: 'seeking',
+  ended: 'ended',
+  error: 'error',
+  stopped: 'idle'
+};
+
+export function normalizeState(raw) {
+  if (typeof raw === 'string' && KNOWN_STATES[raw] !== undefined) return KNOWN_STATES[raw];
+  return 'error';
+}
+
+export function endTailMs(durationMs) {
+  const dur = num(durationMs, 0);
+  if (dur <= 0) return END_TAIL_MS;
+  return Math.min(END_TAIL_MS, Math.max(END_TAIL_FLOOR_MS, dur * END_TAIL_SHARE));
+}
+
+export function endDeadTailMs(durationMs) {
+  const tail = endTailMs(durationMs);
+  return Math.max(tail, Math.min(END_DEAD_TAIL_MS, tail * 3));
+}
+
+export function isStreamEnded(st, durationMs) {
+  if (!st || typeof st !== 'object') return false;
+  const dur = num(durationMs !== undefined ? durationMs : st.durationMs, 0);
+  if (dur <= 0) return false;
+  const pos = num(st.positionMs, 0);
+  if (pos <= 0) return false;
+  if (pos >= dur - endTailMs(dur)) return true;
+  if (st.pipelineAlive === false && pos >= dur - endDeadTailMs(dur)) return true;
+  return false;
+}
+
+function cancelled(ctx) {
+  return !!(ctx && ctx.cancelled && ctx.cancelled());
+}
+
+export function isScreenOff(st) {
+  if (!st || typeof st !== 'object') return false;
+  return st.screenOff === true;
+}
+
+export async function openVideo(ctx, item, opts) {
+  const o = opts || {};
+  if (!item) return { ok: false, stage: 'param', message: '视频条目为空' };
+  const quality = (ctx.videoSettings && ctx.videoSettings.quality) || '720p';
+  const picked = pickVideoGear(item.playUrls, quality);
+  if (!picked || !picked.urls || picked.urls.length === 0) {
+    return { ok: false, stage: 'playurl', message: '未获取到视频播放地址' };
+  }
+  const width = Number(picked.width) || Number(item.width) || 720;
+  const height = Number(picked.height) || Number(item.height) || 1280;
+  const durationMs = Number(picked.durationMs) || Number(item.durationMs) || 0;
+  const gear = picked.gear || quality;
+  const startIdx = Math.max(0, Math.min(Number(o.urlIndex) || 0, picked.urls.length - 1));
+  const url = picked.urls[startIdx];
+  const fallbackUrls = picked.urls;
+
+  if (cancelled(ctx)) return { ok: false, stage: 'cancel', message: '已取消' };
+  const profile = await ensureProfile();
+  const portrait = o.portrait === true;
+  const full = o.full === true;
+  const areaBox = o.areaBox
+    ? o.areaBox
+    : (portrait
+      ? (full
+        ? { x: 0, y: 0, width: profile.logical.width, height: profile.logical.height }
+        : {
+          x: profile.portraitVideoArea.x,
+          y: profile.portraitVideoArea.y,
+          width: profile.portraitVideoArea.width,
+          height: profile.portraitVideoArea.height
+        })
+      : (full
+        ? { x: 0, y: 0, width: profile.logical.width, height: profile.logical.height }
+        : {
+          x: profile.videoArea.x,
+          y: profile.videoArea.y,
+          width: profile.videoArea.width,
+          height: profile.videoArea.height || profile.logical.height
+        }));
+
+  const rects = playVideoRectsFor(width, height, profile, false, areaBox, portrait);
+  const fpsCap = videoFpsCapFor(ctx.videoSettings);
+  const openArgs = {
+    input: url,
+    input2: '',
+    startMs: Math.max(0, Math.floor(Number(o.startMs) || 0)),
+    durationMs: durationMs,
+    fps: fpsCap > 0 ? Math.min(30, fpsCap) : 30,
+    audio: true,
+    transpose: portrait ? 0 : profile.transpose,
+    rect: rects.physical,
+    panelOffset: profile.panelXOffset,
+    planeId: profile.planeId,
+    swScale: portrait ? (profile.swScale || 2) : profile.swScale,
+    bufScale: profile.bufScale,
+    cropX: 0,
+    cropY: 0,
+    logicalW: profile.logical ? profile.logical.width : 960,
+    logicalH: profile.logical ? profile.logical.height : 266,
+    audioDevice: '',
+    userAgent: UA_DEFAULT,
+    referer: 'https://www.douyin.com/',
+    fpsCap: fpsCap,
+    isLive: false
+  };
+
+  let openRes = null;
+  let usedUrl = url;
+  // Try fallback CDN URLs if open fails immediately
+  for (let i = 0; i < fallbackUrls.length; i++) {
+    if (i > 0) {
+      openArgs.input = fallbackUrls[i];
+      usedUrl = fallbackUrls[i];
+      if (cancelled(ctx)) return { ok: false, stage: 'cancel', message: '已取消' };
+    }
+    openRes = await ctx.player.openSession(openArgs);
+    if (openRes && openRes.ok === true) break;
+    if (i >= 1) break; // avoid long loops on device
+  }
+
+  if (!openRes || openRes.ok !== true) {
+    return {
+      ok: false,
+      stage: 'open',
+      code: openRes ? openRes.code : undefined,
+      message: (openRes && ((openRes.code || '') + ': ' + (openRes.error || ''))) || '播放器启动失败'
+    };
+  }
+
+  if (ctx.log) {
+    ctx.log('[douyin] open ok MP4 ' + width + 'x' + height + ' rect=' + JSON.stringify(rects.physical));
+  }
+
+  return {
+    ok: true,
+    session: {
+      kind: 'video',
+      live: false,
+      id: item.id,
+      url: usedUrl,
+      width: width,
+      height: height,
+      durationMs: durationMs,
+      gear: gear,
+      portrait: portrait,
+      rectPhysical: rects.physical,
+      deviceProfile: profile.name,
+      openArgs: openArgs
+    }
+  };
+}
+
+export async function closeSession(ctx) {
+  if (!ctx || !ctx.player) return;
+  try {
+    await ctx.player.stop();
+  } catch (e) { /* ignore */ }
+}
+
+export async function updateVideoRect(ctx, session, areaBox) {
+  if (!ctx || !ctx.player || !session || !areaBox) return { ok: false };
+  try {
+    const profile = await ensureProfile();
+    const rects = playVideoRectsFor(
+      session.width,
+      session.height,
+      profile,
+      session.live === true,
+      areaBox,
+      session.portrait === true
+    );
+    const r = await ctx.player.setVideoRect(
+      rects.physical.x,
+      rects.physical.y,
+      rects.physical.width,
+      rects.physical.height
+    );
+    session.rectPhysical = rects.physical;
+    if (session.openArgs) {
+      session.openArgs = Object.assign({}, session.openArgs, { rect: rects.physical });
+    }
+    if (ctx.log) {
+      ctx.log('[douyin] setVideoRect ' + JSON.stringify(rects.physical) + ' ok=' + (r && r.ok ? 1 : 0));
+    }
+    return { ok: !!(r && r.ok !== false), rect: rects.physical };
+  } catch (e) {
+    if (ctx.log) ctx.log('[douyin] setVideoRect err: ' + ((e && e.message) || e));
+    return { ok: false };
+  }
+}
+
+export async function reopenSession(ctx, session, startMs, rect, extraArgs) {
+  if (!session || !session.openArgs) return { ok: false, message: '缺少重开参数' };
+  const args = Object.assign({}, session.openArgs, extraArgs || {}, {
+    rect: rect || session.openArgs.rect,
+    startMs: Math.max(0, Math.floor(Number(startMs) || 0))
+  });
+  await closeSession(ctx);
+  if (cancelled(ctx)) return { ok: false, stage: 'cancel', message: '已取消' };
+  const res = await ctx.player.openSession(args);
+  if (!res || res.ok !== true) {
+    return { ok: false, message: (res && (res.error || res.code)) || '重开失败' };
+  }
+  session.rectPhysical = args.rect;
+  session.openArgs = Object.assign({}, session.openArgs, {
+    rect: args.rect,
+    transpose: args.transpose,
+    swScale: args.swScale
+  });
+  return { ok: true, rect: args.rect };
+}
+
+export async function togglePlay(ctx, playing) {
+  const r = playing ? await ctx.player.pause() : await ctx.player.resume();
+  if (!r || r.ok === false) {
+    return { ok: false, message: (r && (r.error || r.code)) || '控制失败' };
+  }
+  return { ok: true, state: r.state };
+}
+
+export async function seekTo(ctx, targetMs, durationMs) {
+  const dur = Number(durationMs) || 0;
+  let target = Math.floor(Number(targetMs) || 0);
+  if (target < 0) target = 0;
+  if (dur > 0 && target > dur - 1000) target = Math.max(0, dur - 1000);
+  const r = await ctx.player.seek(target);
+  if (!r || r.ok === false) {
+    return { ok: false, message: (r && (r.error || r.code)) || '定位失败' };
+  }
+  return { ok: true, target: target, pending: !!r.seekPending };
+}
+
+export async function readStatus(ctx) {
+  const raw = await ctx.player.status();
+  if (!raw || raw.ok === false) {
+    return { ok: false, state: 'error', frames: 0, positionMs: 0, durationMs: 0, pipelineAlive: false, lastError: -1, lastErrorMsg: (raw && raw.error) || '' };
+  }
+  return {
+    ok: true,
+    state: normalizeState(raw.state),
+    positionMs: num(raw.positionMs, 0),
+    durationMs: num(raw.durationMs, 0),
+    frames: num(raw.frames, 0),
+    fps: num(raw.fps, 0),
+    hasAudio: !!raw.hasAudio,
+    audioBytes: num(raw.audioBytes, 0),
+    videoStallMs: num(raw.videoStallMs, 0),
+    seekPending: !!raw.seekPending,
+    seekTargetMs: num(raw.seekTargetMs, 0),
+    lastError: numSigned(raw.lastError, 0),
+    lastErrorMsg: typeof raw.lastErrorMsg === 'string' ? raw.lastErrorMsg : '',
+    planeActive: raw.planeActive !== false,
+    pipelineAlive: raw.pipelineAlive !== false,
+    screenOff: isScreenOff(raw),
+    useWayland: !!raw.useWayland
+  };
+}
