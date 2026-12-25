@@ -24,7 +24,7 @@
 
 ## 真机截图（有道词典笔 X6 Pro，`960×266`）
 
-> 注：视频播放画面由 Rockchip DRM/KMS 硬件视频覆盖层（Overlay Plane）直出至屏幕，`miniapp_cli capture` 仅采集 UI 图层，因此下方剧场/评论截图中视频区域呈黑色镂空，真机实测为 30fps 硬件解码全屏视频流。
+> 注：剧场与评论页截图通过设备端 `weston-screenshooter` 直接采集 Weston 合成器实时输出（包含 Rockchip MPP 硬件解码视频层与 Falcon UI 层）并按 `960×266` 有效视口裁剪。
 
 ### 全屏启动开屏
 
