@@ -416,6 +416,49 @@ def make_send(path, color=WHITE, size=48):
     finish(img, size, path)
 
 
+def make_share(path, color=WHITE, size=48):
+    """Douyin Web right-action-stack curved forward/share arrow icon (filled, clean silhouette)."""
+    img = new_canvas(size)
+    d = ImageDraw.Draw(img)
+    W = size * SCALE
+
+    def cubic(p0, p1, p2, p3, steps=36):
+        out = []
+        for i in range(steps + 1):
+            t = i / float(steps)
+            mt = 1.0 - t
+            x = (mt ** 3) * p0[0] + 3 * (mt ** 2) * t * p1[0] + 3 * mt * (t ** 2) * p2[0] + (t ** 3) * p3[0]
+            y = (mt ** 3) * p0[1] + 3 * (mt ** 2) * t * p1[1] + 3 * mt * (t ** 2) * p2[1] + (t ** 3) * p3[1]
+            out.append((x, y))
+        return out
+
+    # Iconic Douyin curved forward arrow with smooth beveled tip & corners
+    top_wing_l = (W * 0.51, W * 0.21)
+    top_wing_r = (W * 0.56, W * 0.20)
+    tip_top = (W * 0.84, W * 0.43)
+    tip_bot = (W * 0.84, W * 0.49)
+    bot_wing_r = (W * 0.56, W * 0.72)
+    bot_wing_l = (W * 0.51, W * 0.71)
+    top_neck = (W * 0.51, W * 0.34)
+    bot_neck = (W * 0.51, W * 0.58)
+    tail_top = (W * 0.14, W * 0.76)
+    tail_bot = (W * 0.16, W * 0.78)
+
+    upper_curve = cubic(top_neck, (W * 0.27, W * 0.34), (W * 0.15, W * 0.52), tail_top)
+    lower_curve = cubic(tail_bot, (W * 0.24, W * 0.61), (W * 0.37, W * 0.57), bot_neck)
+
+    poly = (
+        [tip_top, tip_bot, bot_wing_r, bot_wing_l, bot_neck]
+        + list(reversed(lower_curve))
+        + list(reversed(upper_curve))
+        + [top_neck, top_wing_l, top_wing_r]
+    )
+    d.polygon(poly, fill=color)
+    # Smoothly round the tip only (flush inside the bevel)
+    cap(d, W * 0.835, W * 0.46, W * 0.030, color)
+    finish(img, size, path)
+
+
 def make_tab_discover(path, color, filled=False, size=48):
     img = new_canvas(size)
     d = ImageDraw.Draw(img)
@@ -516,6 +559,8 @@ def main():
     make_follow(os.path.join(ICON_DIR, 'follow.png'), WHITE, added=False)
     make_follow(os.path.join(ICON_DIR, 'follow_on.png'), CYAN, added=True)
     make_send(os.path.join(ICON_DIR, 'send.png'), WHITE)
+    make_share(os.path.join(ICON_DIR, 'share.png'), WHITE)
+    make_share(os.path.join(ICON_DIR, 'share_on.png'), ROSE)
     print(f'Generated icons in {ICON_DIR}')
 
 

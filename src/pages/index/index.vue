@@ -228,8 +228,8 @@
                 <div class="dy-bar-pill" @click="onToggleImmersive">
                   <text class="dy-bar-pill-text">清屏</text>
                 </div>
-                <div :class="showDrawer ? 'dy-bar-pill dy-bar-pill-on' : 'dy-bar-pill'" @click="onToggleDrawer">
-                  <text :class="showDrawer ? 'dy-bar-pill-text dy-bar-pill-text-on' : 'dy-bar-pill-text'">{{ showDrawer ? '收起' : '评论' }}</text>
+                <div :class="showDrawer && drawerMode === 'cmt' ? 'dy-bar-pill dy-bar-pill-on' : 'dy-bar-pill'" @click="onToggleDrawer">
+                  <text :class="showDrawer && drawerMode === 'cmt' ? 'dy-bar-pill-text dy-bar-pill-text-on' : 'dy-bar-pill-text'">{{ showDrawer && drawerMode === 'cmt' ? '收起' : '评论' }}</text>
                 </div>
               </div>
             </div>
@@ -248,12 +248,16 @@
               <text :class="curItem.liked ? 'dy-act-count dy-act-count-rose' : 'dy-act-count'">{{ curItem.diggText }}</text>
             </div>
             <div class="dy-act-btn" @click="onToggleDrawer">
-              <image class="dy-act-icon" :src="showDrawer ? icons.commentOn : icons.comment" resize="contain"></image>
-              <text :class="showDrawer ? 'dy-act-count dy-act-count-rose' : 'dy-act-count'">{{ curItem.commentText }}</text>
+              <image class="dy-act-icon" :src="showDrawer && drawerMode === 'cmt' ? icons.commentOn : icons.comment" resize="contain"></image>
+              <text :class="showDrawer && drawerMode === 'cmt' ? 'dy-act-count dy-act-count-rose' : 'dy-act-count'">{{ curItem.commentText }}</text>
             </div>
-            <div class="dy-act-btn dy-act-btn-last" @click="onToggleCollect">
+            <div class="dy-act-btn" @click="onToggleCollect">
               <image class="dy-act-icon" :src="curItem.collected ? icons.starOn : icons.actionStar" resize="contain"></image>
               <text :class="curItem.collected ? 'dy-act-count dy-act-count-gold' : 'dy-act-count'">{{ curItem.collectText }}</text>
+            </div>
+            <div class="dy-act-btn dy-act-btn-last" @click="onToggleShareDrawer">
+              <image class="dy-act-icon" :src="showDrawer && drawerMode === 'share' ? icons.shareOn : icons.share" resize="contain"></image>
+              <text :class="showDrawer && drawerMode === 'share' ? 'dy-act-count dy-act-count-rose' : 'dy-act-count'">{{ curItem.shareText || '分享' }}</text>
             </div>
           </div>
 
@@ -270,15 +274,20 @@
         </div>
       </div>
 
-      <!-- Collapsible Right Comment / Related Drawer (slide-in / slide-out animation) -->
+      <!-- Collapsible Right Comment / Related / Share Drawer (slide-in / slide-out animation) -->
       <div v-if="showDrawer" :key="'drw-' + drawerAnimKey" :class="drawerClass" :style="L.drawer">
         <div class="dy-drawer-head">
-          <div class="dy-drawer-tabs">
+          <div v-if="drawerMode === 'cmt'" class="dy-drawer-tabs">
             <div :class="rightTab === 'cmt' ? 'dy-dtab dy-dtab-on' : 'dy-dtab'" @click="rightTab = 'cmt'">
               <text :class="rightTab === 'cmt' ? 'dy-dtab-text dy-dtab-text-on' : 'dy-dtab-text'">{{ cmtTabLabel }}</text>
             </div>
             <div :class="rightTab === 'rel' ? 'dy-dtab dy-dtab-on' : 'dy-dtab'" @click="onSwitchRelatedTab">
               <text :class="rightTab === 'rel' ? 'dy-dtab-text dy-dtab-text-on' : 'dy-dtab-text'">相关推荐</text>
+            </div>
+          </div>
+          <div v-if="drawerMode === 'share'" class="dy-drawer-tabs">
+            <div class="dy-dtab dy-dtab-on">
+              <text class="dy-dtab-text dy-dtab-text-on">分享给朋友</text>
             </div>
           </div>
           <div class="dy-drawer-close" @click="onCloseDrawer">
@@ -287,7 +296,7 @@
         </div>
 
         <!-- Comments -->
-        <scroller v-if="rightTab === 'cmt'" class="dy-dscroll">
+        <scroller v-if="drawerMode === 'cmt' && rightTab === 'cmt'" class="dy-dscroll">
           <div v-for="c in comments" :key="c.cid" class="dy-cmt-item">
             <image v-if="c.avatar" class="dy-cmt-avatar" :src="c.avatar" resize="cover"></image>
             <image v-if="!c.avatar" class="dy-cmt-avatar" :src="icons.logo" resize="contain"></image>
@@ -323,7 +332,7 @@
         </scroller>
 
         <!-- Related Videos -->
-        <scroller v-if="rightTab === 'rel'" class="dy-dscroll">
+        <scroller v-if="drawerMode === 'cmt' && rightTab === 'rel'" class="dy-dscroll">
           <div v-for="(item, idx) in relatedItems" :key="item.id" class="dy-rel-card" @click="onPlayRelatedItem(idx)">
             <image class="dy-rel-thumb" :src="item.cover" resize="cover"></image>
             <div class="dy-rel-info">
@@ -333,6 +342,56 @@
           </div>
           <div v-if="relatedItems.length === 0" style="padding-top: 8vh; align-items: center;">
             <text class="dy-state-sub">{{ relLoading ? '正在加载相关…' : '暂无相关视频' }}</text>
+          </div>
+        </scroller>
+
+        <!-- Share to Friends (Douyin Web Style) -->
+        <div v-if="drawerMode === 'share' && shareNotice" class="dy-share-notice">
+          <text class="dy-share-notice-text">{{ shareNotice }}</text>
+        </div>
+
+        <div v-if="drawerMode === 'share' && loggedIn" class="dy-share-search-row">
+          <div class="dy-share-search-box">
+            <div class="dy-share-search-hit" @click="onOpenShareSearch">
+              <image class="dy-share-search-icon" :src="icons.searchSm" resize="contain"></image>
+              <text :class="shareQuery ? 'dy-share-search-text' : 'dy-share-search-ph'">{{ shareQuery || '搜索好友' }}</text>
+            </div>
+            <div v-if="shareQuery" class="dy-share-search-clear" @click="onClearShareSearch">
+              <image class="dy-share-clear-icon" :src="icons.close" resize="contain"></image>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="drawerMode === 'share' && !loggedIn" class="dy-share-empty">
+          <text class="dy-state-title">登录后分享给好友</text>
+          <text class="dy-state-sub">扫码登录后可将当前视频直接私信转发给抖音好友</text>
+          <div class="dy-btn dy-btn-first dy-btn-rose" style="margin-top: 3.7594vh;" @click="onOpenLogin">
+            <text class="dy-btn-text">扫码登录</text>
+          </div>
+        </div>
+
+        <scroller v-if="drawerMode === 'share' && loggedIn" class="dy-dscroll">
+          <div v-for="f in filteredShareFriends" :key="f.key" class="dy-share-row" @click="onShareToFriend(f)">
+            <image v-if="f.avatar" class="dy-share-avatar" :src="f.avatar" resize="cover"></image>
+            <image v-if="!f.avatar" class="dy-share-avatar" :src="icons.logo" resize="contain"></image>
+            <div class="dy-share-info">
+              <text class="dy-share-name">{{ f.displayName }}</text>
+              <text class="dy-share-sub">{{ f.subText }}</text>
+            </div>
+            <div :class="f.btnClass">
+              <text :class="f.btnTextClass">{{ f.btnLabel }}</text>
+            </div>
+          </div>
+
+          <div v-if="filteredShareFriends.length === 0" class="dy-share-empty-list">
+            <text class="dy-state-sub">{{ shareEmptyText }}</text>
+            <div v-if="!shareLoading && !shareQuery" class="dy-more-btn" style="margin-top: 2.2556vh;" @click="loadShareFriends(true)">
+              <text class="dy-more-text">刷新好友列表</text>
+            </div>
+          </div>
+
+          <div v-if="filteredShareFriends.length > 0" class="dy-share-foot">
+            <text class="dy-share-foot-text">暂时没有更多了</text>
           </div>
         </scroller>
       </div>
@@ -911,6 +970,7 @@ import {
   resolveImPeer,
   normalizeImMessage,
   applyImAwemeDetail,
+  normalizeShareFriends,
   normalizeHotWords,
   normalizeSuggestWords,
   normalizeSearchVideos,
@@ -976,6 +1036,8 @@ import iconActionStar from '../../assets/icons/action_star.png';
 import iconComment from '../../assets/icons/comment.png';
 import iconCommentOn from '../../assets/icons/comment_on.png';
 import iconSend from '../../assets/icons/send.png';
+import iconShare from '../../assets/icons/share.png';
+import iconShareOn from '../../assets/icons/share_on.png';
 
 const NO_FRAME_FAIL_MS = 15000;
 const STALL_SILENT_MS = 8000;
@@ -995,6 +1057,7 @@ function emptyItem() {
   return {
     kind: 'video',
     id: '',
+    awemeType: 0,
     desc: '',
     sTitle: '',
     lTitle: '',
@@ -1003,7 +1066,11 @@ function emptyItem() {
     authorUid: '',
     authorSecUid: '',
     authorAvatar: '',
+    authorAvatarUri: '',
+    authorAvatarUrlList: [],
     cover: '',
+    coverUri: '',
+    coverUrlList: [],
     width: 720,
     height: 1280,
     durationMs: 0,
@@ -1012,6 +1079,8 @@ function emptyItem() {
     diggText: '0',
     commentText: '0',
     collectText: '0',
+    shareCount: 0,
+    shareText: '分享',
     liked: false,
     collected: false,
     followed: false,
@@ -1071,7 +1140,9 @@ export default {
         actionStar: iconActionStar,
         comment: iconComment,
         commentOn: iconCommentOn,
-        send: iconSend
+        send: iconSend,
+        share: iconShare,
+        shareOn: iconShareOn
       },
       navTabs: [
         { id: 'feed', label: '推荐', icon: iconFeed, iconOn: iconFeedOn },
@@ -1215,6 +1286,7 @@ export default {
       drawerOpen: false,
       drawerClosing: false,
       drawerAnimKey: 0,
+      drawerMode: 'cmt',
       spaceClosing: false,
       spaceAnimKey: 0,
       rightTab: 'cmt',
@@ -1225,7 +1297,14 @@ export default {
       cmtError: '',
       cmtTotal: 0,
       relatedItems: [],
-      relLoading: false
+      relLoading: false,
+      shareFriends: [],
+      shareLoading: false,
+      shareError: '',
+      shareQuery: '',
+      shareNotice: '',
+      shareSentMap: {},
+      shareSendingMap: {}
     };
   },
 
@@ -1357,6 +1436,40 @@ export default {
     },
     searchLoadingText() {
       return this.searchActiveQuery ? ('正在搜索「' + clipText(this.searchActiveQuery, 12) + '」…') : '正在搜索…';
+    },
+    filteredShareFriends() {
+      const q = String(this.shareQuery || '').trim().toLowerCase();
+      const awemeId = (this.curItem && this.curItem.id) ? String(this.curItem.id) : '';
+      const sentMap = this.shareSentMap || {};
+      const sendingMap = this.shareSendingMap || {};
+      const list = Array.isArray(this.shareFriends) ? this.shareFriends : [];
+      const out = [];
+      for (let i = 0; i < list.length; i++) {
+        const f = list[i];
+        if (!f) continue;
+        if (q && String(f.searchText || f.displayName || '').toLowerCase().indexOf(q) < 0) continue;
+        const sk = awemeId + ':' + f.key;
+        const busy = !!sendingMap[sk];
+        const sent = !!sentMap[sk];
+        out.push(Object.assign({}, f, {
+          isBusy: busy,
+          isSent: sent,
+          btnLabel: busy ? '发送中' : (sent ? '已分享' : '分享'),
+          btnClass: busy
+            ? 'dy-share-btn dy-share-btn-busy'
+            : (sent ? 'dy-share-btn dy-share-btn-sent' : 'dy-share-btn'),
+          btnTextClass: busy
+            ? 'dy-share-btn-text dy-share-btn-text-dim'
+            : (sent ? 'dy-share-btn-text dy-share-btn-text-sent' : 'dy-share-btn-text')
+        }));
+      }
+      return out;
+    },
+    shareEmptyText() {
+      if (this.shareLoading) return '正在加载好友列表…';
+      if (this.shareError) return this.shareError;
+      if (this.shareQuery) return '没有搜索到相关好友';
+      return '暂无可分享的好友';
     }
   },
 
@@ -1390,6 +1503,9 @@ export default {
     this._qrPollGen = 0;
     this._authorReqGen = 0;
     this._mineReqGen = 0;
+    this._shareReqGen = 0;
+    this._shareNoticeTimer = 0;
+    this._imRelationRes = null;
     this._isBackground = false;
     this._openingPlay = false;
 
@@ -2359,26 +2475,255 @@ export default {
       }
     },
 
-    openDrawer() {
+    openDrawer(targetMode) {
+      const nextMode = targetMode === 'share' ? 'share' : 'cmt';
       if (this._drawerCloseTimer) {
         clearTimeout(this._drawerCloseTimer);
         this._drawerCloseTimer = 0;
       }
       this.refreshFloatingBarClean();
+      const wasOpen = this.drawerOpen && !this.drawerClosing;
+      this.drawerMode = nextMode;
       this.drawerClosing = false;
-      this.drawerOpen = true;
-      this.drawerAnimKey++;
-      if (this.comments.length === 0 && !this.cmtLoading && this.curItem.id) {
-        this.loadComments(this.curItem.id, true, this.gen);
+      if (!wasOpen) {
+        this.drawerOpen = true;
+        this.drawerAnimKey++;
+        this.syncVideoRect();
       }
-      this.syncVideoRect();
+      if (nextMode === 'share') {
+        if (this.loggedIn && this.shareFriends.length === 0 && !this.shareLoading) {
+          this.loadShareFriends(false);
+        }
+      } else {
+        if (this.comments.length === 0 && !this.cmtLoading && this.curItem.id) {
+          this.loadComments(this.curItem.id, true, this.gen);
+        }
+      }
     },
 
     onToggleDrawer() {
-      if (this.drawerOpen && !this.drawerClosing) {
+      if (this.drawerOpen && !this.drawerClosing && this.drawerMode === 'cmt') {
         this.onCloseDrawer();
       } else {
-        this.openDrawer();
+        this.openDrawer('cmt');
+      }
+    },
+
+    onToggleShareDrawer() {
+      if (this.drawerOpen && !this.drawerClosing && this.drawerMode === 'share') {
+        this.onCloseDrawer();
+      } else {
+        this.openDrawer('share');
+      }
+    },
+
+    showShareNotice(msg, ms) {
+      this.shareNotice = String(msg || '');
+      if (this._shareNoticeTimer) clearTimeout(this._shareNoticeTimer);
+      if (this.shareNotice) {
+        this._shareNoticeTimer = setTimeout(() => {
+          this._shareNoticeTimer = 0;
+          this.shareNotice = '';
+        }, ms || 2400);
+      }
+    },
+
+    _rebuildShareFriends() {
+      this.shareFriends = normalizeShareFriends({
+        selfUid: (this.selfUser && this.selfUser.uid) ? String(this.selfUser.uid) : '',
+        convViews: Array.isArray(this.msgConvs) ? this.msgConvs : [],
+        relationRes: this._imRelationRes || {},
+        userMap: this._imUserMap || {}
+      });
+    },
+
+    async loadShareFriends(force) {
+      if (!this.loggedIn) return;
+      if (this.shareLoading && !force) return;
+      const reqGen = ++this._shareReqGen;
+      this.shareLoading = true;
+      this.shareError = '';
+      if (!this._imUserMap) this._imUserMap = {};
+      try {
+        if (!this.selfUser.uid) {
+          await this.refreshSelfProfile();
+          if (this._shareReqGen !== reqGen) return;
+        }
+        const needInit = !!force || !Array.isArray(this._rawMsgConvs) || this._rawMsgConvs.length === 0;
+        const needRelation = !!force || !this._imRelationLoaded || !this._imRelationRes;
+        const initPromise = needInit
+          ? this.client.imGetInit().catch(function () { return null; })
+          : Promise.resolve(null);
+        const relPromise = needRelation
+          ? this.client.imGetSpotlightRelation().catch(function () { return null; })
+          : Promise.resolve(null);
+        const results = await Promise.all([initPromise, relPromise]);
+        if (this._shareReqGen !== reqGen) return;
+        const initRes = results[0];
+        const relRes = results[1];
+        if (relRes && typeof relRes === 'object') {
+          this._imRelationLoaded = true;
+          this._imRelationRes = relRes;
+          const relUsers = (Array.isArray(relRes.mix_recent_share_users) ? relRes.mix_recent_share_users : [])
+            .concat(Array.isArray(relRes.followings) ? relRes.followings : []);
+          for (let i = 0; i < relUsers.length; i++) {
+            const u = relUsers[i] && (relUsers[i].user_info || relUsers[i]);
+            if (u) this._cacheImUser(u);
+          }
+        }
+        if (initRes && Array.isArray(initRes.conversations)) {
+          this._rawMsgConvs = initRes.conversations;
+          this.msgConvs = initRes.conversations.map(this._buildConvView.bind(this));
+        } else if (Array.isArray(this._rawMsgConvs) && this._rawMsgConvs.length > 0) {
+          this.msgConvs = this._rawMsgConvs.map(this._buildConvView.bind(this));
+        }
+        this._rebuildShareFriends();
+        if (this.shareFriends.length === 0 && !initRes && !relRes) {
+          this.shareError = '好友列表加载失败，请重试';
+        }
+        if (Array.isArray(this.msgConvs) && this.msgConvs.length > 0) {
+          this._resolveMissingImPeers(this.msgConvs);
+        }
+      } catch (e) {
+        if (this._shareReqGen === reqGen) {
+          this.shareError = (e && e.message) || '好友列表加载失败';
+        }
+      } finally {
+        if (this._shareReqGen === reqGen) {
+          this.shareLoading = false;
+        }
+      }
+    },
+
+    async onOpenShareSearch() {
+      if (!this.loggedIn) return;
+      const resumeItem = (this.mode === 'play' && this.curItem && this.curItem.id && this.play && this.play.session)
+        ? Object.assign({}, this.curItem)
+        : null;
+      const resumePos = Number(this.play && this.play.positionMs) || 0;
+      if (resumeItem) {
+        // Release hardware KMS plane before opening system keyboard so video does not cover IME
+        this.gen++;
+        this._openingPlay = false;
+        this.stopPoll();
+        this.clearBarTimer();
+        player.stopSync();
+        this.play = Object.assign({}, this.play, { state: 'idle', session: null });
+        closeSession(this.makeCtx(this.gen));
+      }
+      this._imBusy = true;
+      try {
+        const r = await input.open({ value: this.shareQuery, placeholder: '搜索好友', maxlength: 30 });
+        if (r && r.confirmed) {
+          this.shareQuery = String(r.text || '').trim();
+        }
+      } finally {
+        this._imBusy = false;
+        if (resumeItem && this.mode === 'play') {
+          const latest = (this.curItem && this.curItem.id === resumeItem.id) ? this.curItem : resumeItem;
+          this.playItem(latest, resumePos);
+        }
+      }
+    },
+
+    onClearShareSearch() {
+      this.shareQuery = '';
+    },
+
+    async onShareToFriend(friend) {
+      if (!this.loggedIn) {
+        this.showShareNotice('请先扫码登录');
+        return;
+      }
+      if (!friend || !friend.key || !this.curItem || !this.curItem.id) return;
+      const targetItem = Object.assign({}, this.curItem);
+      const targetFriend = Object.assign({}, friend);
+      const sk = targetItem.id + ':' + targetFriend.key;
+      if (this.shareSendingMap[sk]) return;
+      if (this.shareSentMap[sk]) {
+        this.showShareNotice('已分享给 ' + targetFriend.displayName);
+        return;
+      }
+      const nextSending = Object.assign({}, this.shareSendingMap);
+      nextSending[sk] = true;
+      this.shareSendingMap = nextSending;
+      try {
+        const r = await this.client.imSendVideoMessage({
+          itemId: targetItem.id,
+          awemeType: targetItem.awemeType || 0,
+          desc: targetItem.desc || '',
+          width: targetItem.width || 720,
+          height: targetItem.height || 1280,
+          cover: targetItem.cover || '',
+          coverUri: targetItem.coverUri || '',
+          coverUrlList: targetItem.coverUrlList || [],
+          authorUid: targetItem.authorUid || '',
+          authorAvatar: targetItem.authorAvatar || '',
+          authorAvatarUri: targetItem.authorAvatarUri || '',
+          authorAvatarUrlList: targetItem.authorAvatarUrlList || [],
+          conversationId: targetFriend.conversationId || '',
+          conversationShortId: targetFriend.conversationShortId || '0',
+          conversationType: targetFriend.conversationType || 1,
+          ticket: targetFriend.ticket || '',
+          targetUid: targetFriend.uid || '',
+          targetSecUid: targetFriend.secUid || '',
+          selfUid: (this.selfUser && this.selfUser.uid) ? String(this.selfUser.uid) : ''
+        });
+        if (r && r.ok) {
+          const nextSent = Object.assign({}, this.shareSentMap);
+          nextSent[sk] = true;
+          this.shareSentMap = nextSent;
+
+          // Cache newly created conversation info on the friend row for future shares
+          if (r.conversationId && !targetFriend.conversationId) {
+            this.shareFriends = this.shareFriends.map(function (it) {
+              if (it.key !== targetFriend.key) return it;
+              return Object.assign({}, it, {
+                conversationId: r.conversationId,
+                conversationShortId: r.conversationShortId || '0',
+                conversationType: r.conversationType || 1,
+                ticket: r.ticket || '',
+                subText: '最近联系'
+              });
+            });
+          }
+
+          // Update share count across item lists
+          const nextCount = (Number(targetItem.shareCount) || 0) + 1;
+          this.syncItemState(targetItem.id, {
+            shareCount: nextCount,
+            shareText: formatCount(nextCount)
+          });
+
+          // Update IM conversation preview if already loaded
+          const cid = r.conversationId || targetFriend.conversationId;
+          if (cid && Array.isArray(this.msgConvs) && this.msgConvs.length > 0) {
+            const preview = '[视频] ' + clipText(targetItem.desc || '分享视频', 20);
+            this.msgConvs = this.msgConvs.map(function (c) {
+              return c.conversationId === cid
+                ? Object.assign({}, c, { lastText: preview, timeText: '刚刚' })
+                : c;
+            });
+          }
+
+          saveCookies(this.client.exportCookies());
+          this.showShareNotice('已分享给 ' + targetFriend.displayName);
+          this.showToast('已分享给 ' + targetFriend.displayName);
+        } else {
+          const err = (r && r.errorDesc) || '分享失败';
+          logWarn('[douyin] share fail: ' + err + ' code=' + (r && r.errorCode));
+          this.showShareNotice(err);
+          this.showToast(err);
+        }
+      } catch (e) {
+        const err = (e && e.message) || '分享失败，请重试';
+        logWarn('[douyin] share err: ' + err);
+        this.showShareNotice(err);
+        this.showToast(err);
+      } finally {
+        const doneSending = Object.assign({}, this.shareSendingMap);
+        delete doneSending[sk];
+        this.shareSendingMap = doneSending;
       }
     },
 
@@ -3270,6 +3615,7 @@ export default {
         const rel = results[1];
         if (rel && Array.isArray(rel.followings)) {
           this._imRelationLoaded = true;
+          this._imRelationRes = rel;
           for (let i = 0; i < rel.followings.length; i++) {
             this._cacheImUser(rel.followings[i]);
           }
@@ -3325,6 +3671,9 @@ export default {
       }
       if (changed && Array.isArray(this._rawMsgConvs)) {
         this.msgConvs = this._rawMsgConvs.map(this._buildConvView.bind(this));
+        if (this.shareFriends.length > 0 || (this.drawerOpen && this.drawerMode === 'share')) {
+          this._rebuildShareFriends();
+        }
         if (this.activeConvId) {
           for (let i = 0; i < this.msgConvs.length; i++) {
             if (this.msgConvs[i].conversationId === this.activeConvId) {
@@ -3820,7 +4169,14 @@ export default {
       this._rawMsgConvs = [];
       this._imUserMap = {};
       this._imRelationLoaded = false;
+      this._imRelationRes = null;
       this._imAwemeCache = {};
+      this.shareFriends = [];
+      this.shareError = '';
+      this.shareQuery = '';
+      this.shareNotice = '';
+      this.shareSentMap = {};
+      this.shareSendingMap = {};
       this.showToast('登录成功');
       await this.refreshSelfProfile();
       if (this.tab === 'search' && this.searchView === 'result' && this.searchActiveQuery) {
@@ -3878,6 +4234,11 @@ export default {
       this._mineReqGen++;
       this._msgSelectGen++;
       this._searchGen++;
+      this._shareReqGen++;
+      if (this._shareNoticeTimer) {
+        clearTimeout(this._shareNoticeTimer);
+        this._shareNoticeTimer = 0;
+      }
       this.client.logout();
       this.loggedIn = false;
       this.selfUser = emptyUser();
@@ -3908,7 +4269,16 @@ export default {
       this._rawMsgConvs = [];
       this._imUserMap = {};
       this._imRelationLoaded = false;
+      this._imRelationRes = null;
       this._imAwemeCache = {};
+      this.shareFriends = [];
+      this.shareLoading = false;
+      this.shareError = '';
+      this.shareQuery = '';
+      this.shareNotice = '';
+      this.shareSentMap = {};
+      this.shareSendingMap = {};
+      this.drawerMode = 'cmt';
       this.mineVideoItems = [];
       this.mineUserItems = [];
       if (o.clearSearchHistory) {
@@ -4000,6 +4370,7 @@ export default {
       this.clearAnimTimers();
       player.stopSync();
       if (this._toastTimer) clearTimeout(this._toastTimer);
+      if (this._shareNoticeTimer) clearTimeout(this._shareNoticeTimer);
       unregisterAppLifecycle();
       input.dispose();
       cleanupQrFiles();

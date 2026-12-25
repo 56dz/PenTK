@@ -93,6 +93,10 @@ export function pbStr(field, value, always) {
   return concatBytes([makeTag(field, 2), varintEncodeStr(String(b.length)), b]);
 }
 
+export function pbMapEntry(field, key, value) {
+  return pbBytes(field, concatBytes([pbStr(1, key, true), pbStr(2, String(value == null ? '' : value), true)]), true);
+}
+
 function headerEntry(k, v) {
   return concatBytes([pbStr(1, k), pbStr(2, String(v))]);
 }

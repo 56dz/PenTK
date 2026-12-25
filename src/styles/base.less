@@ -390,30 +390,30 @@
 }
 
 .dy-act-avatar-btn {
-  width: 3.5417vw;
-  height: 3.5417vw;
-  border-radius: 1.7708vw;
+  width: 3.2292vw;
+  height: 3.2292vw;
+  border-radius: 1.6146vw;
   border-width: 1px; /* px-keep: hairline */
   border-style: solid;
   border-color: rgba(255, 255, 255, 0.85);
   background-color: @dy-card;
   justify-content: center;
   align-items: center;
-  margin-bottom: 2.2556vh;
+  margin-bottom: 1.5038vh;
   overflow: hidden;
 }
 
 .dy-act-avatar-img {
-  width: 3.3333vw;
-  height: 3.3333vw;
-  border-radius: 1.6667vw;
+  width: 3.0208vw;
+  height: 3.0208vw;
+  border-radius: 1.5104vw;
 }
 
 .dy-act-btn {
   width: 5.625vw;
-  padding-top: 0.7519vh;
-  padding-bottom: 0.7519vh;
-  margin-bottom: 1.1278vh;
+  padding-top: 0.5639vh;
+  padding-bottom: 0.5639vh;
+  margin-bottom: 0.7519vh;
   border-radius: 0.8333vw;
   flex-direction: column;
   align-items: center;
@@ -429,15 +429,15 @@
 }
 
 .dy-act-icon {
-  width: 2.2917vw;
-  height: 2.2917vw;
+  width: 2.0833vw;
+  height: 2.0833vw;
 }
 
 .dy-act-count {
-  font-size: 0.9896vw;
-  line-height: 1.3542vw;
+  font-size: 0.9375vw;
+  line-height: 1.3021vw;
   color: @dy-text-90;
-  margin-top: 0.5639vh;
+  margin-top: 0.3759vh;
   text-align: center;
   font-weight: 500;
 }
@@ -812,6 +812,214 @@
   margin-bottom: 1.1278vh;
   border-radius: 0.8333vw;
   background-color: @dy-surface;
+}
+
+/* ==================== Douyin Right Share-to-Friend Drawer ==================== */
+.dy-share-notice {
+  padding-left: 1.0417vw;
+  padding-right: 1.0417vw;
+  padding-top: 1.1278vh;
+  padding-bottom: 1.1278vh;
+  background-color: rgba(37, 244, 238, 0.12);
+  border-bottom-width: 1px; /* px-keep: hairline */
+  border-bottom-style: solid;
+  border-bottom-color: rgba(37, 244, 238, 0.24);
+  justify-content: center;
+}
+
+.dy-share-notice-text {
+  font-size: 1.0417vw;
+  line-height: 1.4063vw;
+  color: @dy-cyan;
+  font-weight: 600;
+}
+
+.dy-share-search-row {
+  padding-left: 1.0417vw;
+  padding-right: 1.0417vw;
+  padding-top: 1.5038vh;
+  padding-bottom: 1.5038vh;
+  border-bottom-width: 1px; /* px-keep: hairline */
+  border-bottom-style: solid;
+  border-bottom-color: @dy-line;
+  flex-direction: row;
+  align-items: center;
+}
+
+.dy-share-search-box {
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0px; /* px-keep: zero */
+  height: 9.7744vh;
+  padding-left: 0.7292vw;
+  padding-right: 0.5208vw;
+  border-radius: 4.8872vh;
+  background-color: @dy-surface;
+  border-width: 1px; /* px-keep: hairline */
+  border-style: solid;
+  border-color: @dy-line;
+  flex-direction: row;
+  align-items: center;
+}
+
+.dy-share-search-hit {
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0px; /* px-keep: zero */
+  height: 9.7744vh;
+  flex-direction: row;
+  align-items: center;
+}
+
+.dy-share-search-icon {
+  width: 1.25vw;
+  height: 1.25vw;
+  margin-right: 0.5208vw;
+}
+
+.dy-share-search-text {
+  font-size: 1.0938vw;
+  line-height: 1.4583vw;
+  color: @dy-text-90;
+}
+
+.dy-share-search-ph {
+  font-size: 1.0938vw;
+  line-height: 1.4583vw;
+  color: @dy-text-50;
+}
+
+.dy-share-search-clear {
+  width: 2.0833vw;
+  height: 2.0833vw;
+  border-radius: 1.0417vw;
+  background-color: @dy-glass;
+  justify-content: center;
+  align-items: center;
+  margin-left: 0.4167vw;
+}
+
+.dy-share-clear-icon {
+  width: 1.0417vw;
+  height: 1.0417vw;
+}
+
+.dy-share-empty {
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0px; /* px-keep: zero */
+  padding-left: 1.4583vw;
+  padding-right: 1.4583vw;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+}
+
+.dy-share-empty-list {
+  padding-top: 8vh;
+  flex-direction: column;
+  align-items: center;
+}
+
+.dy-share-row {
+  flex-direction: row;
+  align-items: center;
+  padding-top: 1.8797vh;
+  padding-bottom: 1.8797vh;
+  padding-left: 0.4167vw;
+  padding-right: 0.4167vw;
+  border-bottom-width: 1px; /* px-keep: hairline */
+  border-bottom-style: solid;
+  border-bottom-color: @dy-line;
+  border-radius: 0.625vw;
+}
+
+.dy-share-row:active {
+  background-color: @dy-glass;
+}
+
+.dy-share-avatar {
+  width: 2.7083vw;
+  height: 2.7083vw;
+  border-radius: 1.3542vw;
+  background-color: @dy-card;
+  margin-right: 0.7292vw;
+}
+
+.dy-share-info {
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0px; /* px-keep: zero */
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
+  margin-right: 0.5208vw;
+}
+
+.dy-share-name {
+  font-size: 1.1458vw;
+  line-height: 1.5625vw;
+  color: @dy-text;
+  font-weight: 600;
+}
+
+.dy-share-sub {
+  font-size: 0.9375vw;
+  line-height: 1.25vw;
+  color: @dy-text-50;
+  margin-top: 0.3759vh;
+}
+
+.dy-share-btn {
+  height: 8.6466vh;
+  padding-left: 0.9375vw;
+  padding-right: 0.9375vw;
+  border-radius: 4.3233vh;
+  background-color: @dy-rose;
+  justify-content: center;
+  align-items: center;
+}
+
+.dy-share-btn:active {
+  background-color: @dy-rose-hi;
+}
+
+.dy-share-btn-busy {
+  background-color: @dy-rose-soft;
+}
+
+.dy-share-btn-sent {
+  background-color: @dy-glass;
+  border-width: 1px; /* px-keep: hairline */
+  border-style: solid;
+  border-color: @dy-line-hi;
+}
+
+.dy-share-btn-text {
+  font-size: 1.0417vw;
+  line-height: 1.4063vw;
+  color: @dy-text;
+  font-weight: 600;
+}
+
+.dy-share-btn-text-dim {
+  color: @dy-rose;
+}
+
+.dy-share-btn-text-sent {
+  color: @dy-text-70;
+}
+
+.dy-share-foot {
+  padding-top: 2.2556vh;
+  padding-bottom: 1.5038vh;
+  align-items: center;
+}
+
+.dy-share-foot-text {
+  font-size: 0.9375vw;
+  line-height: 1.25vw;
+  color: @dy-text-35;
 }
 
 .dy-rel-card:active {

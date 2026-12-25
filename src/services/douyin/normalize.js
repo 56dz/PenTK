@@ -94,10 +94,24 @@ export function normalizeAweme(a) {
   const digg = Number(stats.digg_count) || 0;
   const cmt = Number(stats.comment_count) || 0;
   const col = Number(stats.collect_count) || 0;
+  const share = Number(stats.share_count) || 0;
   const nick = String(author.nickname || '抖音用户');
+  const coverUrl = pickCoverUrl(v);
+  const coverObj = (v && (v.cover || v.origin_cover || v.cover_original_scale)) || null;
+  const coverUri = String((coverObj && coverObj.uri) || '');
+  const coverUrlList = (coverObj && Array.isArray(coverObj.url_list) && coverObj.url_list.length > 0)
+    ? coverObj.url_list.slice(0, 3).map(function (u) { return String(u || '').replace(/^http:\/\//i, 'https://'); }).filter(Boolean)
+    : (coverUrl ? [coverUrl] : []);
+  const avatarObj = (author && (author.avatar_thumb || author.avatar_medium)) || null;
+  const avatarUrl = firstUrl(author.avatar_thumb) || firstUrl(author.avatar_medium);
+  const avatarUri = String((avatarObj && avatarObj.uri) || '');
+  const avatarUrlList = (avatarObj && Array.isArray(avatarObj.url_list) && avatarObj.url_list.length > 0)
+    ? avatarObj.url_list.slice(0, 3).map(function (u) { return String(u || '').replace(/^http:\/\//i, 'https://'); }).filter(Boolean)
+    : (avatarUrl ? [avatarUrl] : []);
   return {
     kind: 'video',
     id: String(a.aweme_id),
+    awemeType: Number(a.aweme_type) || 0,
     desc: desc || '无标题视频',
     sTitle: clipText(desc || '无标题视频', 22),
     lTitle: clipText(desc || '无标题视频', 48),
@@ -105,8 +119,12 @@ export function normalizeAweme(a) {
     sAuthor: clipText('@' + nick, 11),
     authorUid: String(author.uid || ''),
     authorSecUid: String(author.sec_uid || ''),
-    authorAvatar: firstUrl(author.avatar_thumb) || firstUrl(author.avatar_medium),
-    cover: pickCoverUrl(v),
+    authorAvatar: avatarUrl,
+    authorAvatarUri: avatarUri,
+    authorAvatarUrlList: avatarUrlList,
+    cover: coverUrl,
+    coverUri: coverUri,
+    coverUrlList: coverUrlList,
     width: w,
     height: h,
     isPortrait: h > w,
@@ -118,6 +136,8 @@ export function normalizeAweme(a) {
     commentText: formatCount(cmt),
     collectCount: col,
     collectText: formatCount(col),
+    shareCount: share,
+    shareText: share > 0 ? formatCount(share) : '分享',
     liked: Number(a.user_digged) === 1,
     collected: Number(a.collect_stat) === 1,
     followed: Number(author.follow_status) > 0,
@@ -592,6 +612,128 @@ export function normalizeSearchVideos(res) {
     }
   }
   return Object.assign(meta, { items: items });
+}
+
+export function normalizeShareFriends(opts) {
+  const o = opts || {};
+  const selfUid = String(o.selfUid || '');
+  const convViews = Array.isArray(o.convViews) ? o.convViews : [];
+  const relationRes = o.relationRes || {};
+  const userMap = o.userMap || {};
+
+  // Build exclusion set from remove_share_panel_info if present
+  const removed = {};
+  const remList = Array.isArray(relationRes.remove_share_panel_info) ? relationRes.remove_share_panel_info : [];
+  for (let i = 0; i < remList.length; i++) {
+    const r = remList[i];
+    if (!r) continue;
+    const rid = String(r.uid || r.user_id || r.sec_uid || r.conversation_id || '');
+    if (rid) removed[rid] = true;
+  }
+
+  // Index existing conversations by peerUid and conversationId
+  const convByUid = {};
+  const convById = {};
+  for (let i = 0; i < convViews.length; i++) {
+    const cv = convViews[i];
+    if (!cv || !cv.conversationId) continue;
+    convById[cv.conversationId] = cv;
+    if (!cv.isGroup && cv.peerUid) {
+      convByUid[String(cv.peerUid)] = cv;
+    }
+  }
+
+  const out = [];
+  const seenUid = {};
+  const seenConv = {};
+
+  function pushFriend(entry) {
+    if (!entry) return;
+    if (!entry.isGroup) {
+      if (!entry.uid || entry.uid === selfUid) return;
+      if (removed[entry.uid] || (entry.secUid && removed[entry.secUid])) return;
+      if (seenUid[entry.uid]) return;
+      seenUid[entry.uid] = true;
+    } else {
+      if (!entry.conversationId || removed[entry.conversationId]) return;
+      if (seenConv[entry.conversationId]) return;
+      seenConv[entry.conversationId] = true;
+    }
+    if (entry.conversationId) seenConv[entry.conversationId] = true;
+    out.push(entry);
+  }
+
+  // 1. Recent active IM conversations first (already sorted by recency from imGetInit)
+  for (let i = 0; i < convViews.length; i++) {
+    const cv = convViews[i];
+    if (!cv || !cv.conversationId) continue;
+    if (cv.isGroup) {
+      pushFriend({
+        key: 'g_' + cv.conversationId,
+        isGroup: true,
+        uid: '',
+        secUid: '',
+        displayName: clipText(cv.titleText || '群聊', 11),
+        searchText: String(cv.titleText || '群聊').toLowerCase(),
+        subText: '群聊',
+        avatar: cv.avatar || '',
+        conversationId: cv.conversationId,
+        conversationShortId: String(cv.conversationShortId || '0'),
+        conversationType: Number(cv.conversationType) || 2,
+        ticket: cv.ticket || ''
+      });
+    } else if (cv.peerUid && cv.peerUid !== selfUid) {
+      const u = userMap[cv.peerUid] || (cv.peerSecUid ? userMap[cv.peerSecUid] : null);
+      const disp = (u && u.displayName) || cv.titleText || ('好友 ' + cv.peerUid.slice(-4));
+      const searchStr = [disp, u && u.nickname, u && u.remarkName].filter(Boolean).join(' ').toLowerCase();
+      pushFriend({
+        key: 'u_' + cv.peerUid,
+        isGroup: false,
+        uid: cv.peerUid,
+        secUid: (u && u.secUid) || cv.peerSecUid || '',
+        displayName: clipText(disp, 11),
+        searchText: searchStr,
+        subText: '最近联系',
+        avatar: (u && u.avatar) || cv.avatar || '',
+        conversationId: cv.conversationId,
+        conversationShortId: String(cv.conversationShortId || '0'),
+        conversationType: Number(cv.conversationType) || 1,
+        ticket: cv.ticket || ''
+      });
+    }
+  }
+
+  // 2. Recent share targets & mutual friends from spotlight/relation
+  const recentRaw = Array.isArray(relationRes.mix_recent_share_users) ? relationRes.mix_recent_share_users : [];
+  const followRaw = Array.isArray(relationRes.followings) ? relationRes.followings : [];
+  const mergedRaw = recentRaw.concat(followRaw);
+  for (let i = 0; i < mergedRaw.length; i++) {
+    const raw = mergedRaw[i];
+    if (!raw) continue;
+    const uObj = raw.user_info || raw;
+    const nu = normalizeImUser(uObj);
+    if (!nu || !nu.uid || nu.uid === selfUid) continue;
+    const cv = convByUid[nu.uid] || (raw.conversation_id ? convById[String(raw.conversation_id)] : null);
+    const isMutual = Number(uObj.follow_status) === 2;
+    const sub = cv ? '最近联系' : (i < recentRaw.length ? '最近分享' : (isMutual ? '互相关注' : '好友'));
+    const searchStr = [nu.displayName, nu.nickname, nu.remarkName].filter(Boolean).join(' ').toLowerCase();
+    pushFriend({
+      key: 'u_' + nu.uid,
+      isGroup: false,
+      uid: nu.uid,
+      secUid: nu.secUid || '',
+      displayName: clipText(nu.displayName, 11),
+      searchText: searchStr,
+      subText: sub,
+      avatar: nu.avatar || (cv && cv.avatar) || '',
+      conversationId: (cv && cv.conversationId) || '',
+      conversationShortId: (cv && String(cv.conversationShortId || '0')) || '0',
+      conversationType: (cv && Number(cv.conversationType)) || 1,
+      ticket: (cv && cv.ticket) || ''
+    });
+  }
+
+  return out;
 }
 
 export function normalizeSearchUsers(res) {

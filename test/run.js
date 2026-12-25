@@ -862,6 +862,181 @@ async function main() {
     ]);
   });
 
+  await test('normalizeShareFriends & normalizeAweme share metadata', async () => {
+    const { normalizeAweme, normalizeShareFriends } = await import('../src/services/douyin/normalize.js');
+
+    const aweme = normalizeAweme({
+      aweme_id: '77123456',
+      aweme_type: 0,
+      desc: '测试分享视频',
+      author: {
+        uid: '88001',
+        sec_uid: 'MS4w_author',
+        nickname: '作者甲',
+        avatar_thumb: { uri: 'aweme-avatar/a1', url_list: ['https://p3.douyinpic.com/a1.jpeg'] }
+      },
+      video: {
+        width: 1280,
+        height: 720,
+        duration: 15000,
+        cover: { uri: 'tos-cn-p/c1', url_list: ['https://p3.douyinpic.com/c1.jpeg'] },
+        play_addr: { url_list: ['https://v26.douyinvod.com/demo.mp4'] }
+      },
+      statistics: { digg_count: 10, comment_count: 2, collect_count: 3, share_count: 12800 }
+    });
+    assert.equal(aweme.shareCount, 12800);
+    assert.equal(aweme.shareText, '1.3万');
+    assert.equal(aweme.coverUri, 'tos-cn-p/c1');
+    assert.deepEqual(aweme.coverUrlList, ['https://p3.douyinpic.com/c1.jpeg']);
+    assert.equal(aweme.authorAvatarUri, 'aweme-avatar/a1');
+
+    const friends = normalizeShareFriends({
+      selfUid: '10001',
+      convViews: [
+        {
+          conversationId: '0:1:10001:20001',
+          conversationShortId: '999001',
+          conversationType: 1,
+          ticket: 'tk1',
+          isGroup: false,
+          peerUid: '20001',
+          peerSecUid: 'MS4w_20001',
+          titleText: '老王',
+          avatar: 'https://p3.douyinpic.com/u1.jpeg'
+        },
+        {
+          conversationId: '0:2:group_1',
+          conversationShortId: '999002',
+          conversationType: 2,
+          ticket: 'tk2',
+          isGroup: true,
+          peerUid: '',
+          peerSecUid: '',
+          titleText: '技术交流群',
+          avatar: ''
+        }
+      ],
+      relationRes: {
+        remove_share_panel_info: [{ uid: '20003' }],
+        mix_recent_share_users: [
+          { uid: '20001', sec_uid: 'MS4w_20001', nickname: '老王' },
+          { uid: '20002', sec_uid: 'MS4w_20002', nickname: '小红', follow_status: 2 }
+        ],
+        followings: [
+          { uid: '10001', sec_uid: 'MS4w_me', nickname: '自己' },
+          { uid: '20003', sec_uid: 'MS4w_20003', nickname: '已屏蔽好友' },
+          { uid: '20004', sec_uid: 'MS4w_20004', nickname: '小明', remark_name: '明哥', follow_status: 2 }
+        ]
+      },
+      userMap: {
+        '20001': { uid: '20001', secUid: 'MS4w_20001', displayName: '老王备注', nickname: '老王', remarkName: '老王备注', avatar: 'https://p3.douyinpic.com/u1.jpeg' }
+      }
+    });
+    // Expect order: recent conv 20001 -> group_1 -> recent share 20002 -> following 20004 (10001 self and 20003 removed excluded, 20001 deduped)
+    assert.deepEqual(friends.map((f) => f.key), ['u_20001', 'g_0:2:group_1', 'u_20002', 'u_20004']);
+    assert.equal(friends[0].displayName, '老王备注');
+    assert.equal(friends[0].conversationId, '0:1:10001:20001');
+    assert.equal(friends[1].subText, '群聊');
+    assert.equal(friends[2].subText, '最近分享');
+    assert.equal(friends[3].displayName, '明哥');
+    assert.equal(friends[3].subText, '互相关注');
+  });
+
+  await test('DouyinClient imCreateSingleConversation (cmd 609) & imSendVideoMessage (cmd 100, msgType 8)', async () => {
+    const { DouyinClient } = await import('../src/services/douyin/client.js');
+    const { setHttpTransport } = await import('../src/services/douyin/http.js');
+    const { pbBytes, firstField, strField, numField, asList } = await import('../src/services/douyin/protobuf.js');
+    const { concatBytes } = await import('../src/services/douyin/utf8.js');
+
+    const calls = [];
+    setHttpTransport(async (req) => {
+      calls.push(req);
+      if (req.url.includes('/v2/conversation/create')) {
+        const convInfo = concatBytes([
+          pbStr(1, '0:1:10001:30001'),
+          pbInt(2, '888888888888888888', true),
+          pbInt(3, 1, true),
+          pbStr(4, 'new_ticket_1')
+        ]);
+        const cBody = concatBytes([pbBytes(1, convInfo), pbInt(5, 0, true)]);
+        const env = concatBytes([pbInt(3, 0, true), pbBytes(6, pbBytes(609, cBody))]);
+        return { status: 200, headersMap: {}, setCookies: [], body: '', buf: env };
+      }
+      if (req.url.includes('/passport/safe/get_identity_security_token/')) {
+        return {
+          status: 200, headersMap: {}, setCookies: [], buf: null,
+          body: JSON.stringify({ data: { identity_security_token: 'sec_tok_1', device_id: '7654321' } })
+        };
+      }
+      if (req.url.includes('/v1/message/send')) {
+        const sBody = concatBytes([pbInt(1, '99887766554433', true), pbInt(3, 0, true)]);
+        const env = concatBytes([pbInt(3, 0, true), pbBytes(6, pbBytes(100, sBody))]);
+        return { status: 200, headersMap: {}, setCookies: [], body: '', buf: env };
+      }
+      if (req.url.includes('/aweme/v1/web/im_communication/share_report/')) {
+        return { status: 200, headersMap: {}, setCookies: [], buf: null, body: '{"status_code":0}' };
+      }
+      return { status: 200, headersMap: {}, setCookies: [], body: '{}', buf: null };
+    });
+
+    try {
+      const c = new DouyinClient({ cookies: { sessionid: 'sid_share', msToken: 'ms_share', s_v_web_id: 'verify_abc' } });
+      const res = await c.imSendVideoMessage({
+        itemId: '7799001122',
+        desc: '分享测试视频',
+        width: 1280,
+        height: 720,
+        cover: 'https://p3.douyinpic.com/c.jpeg',
+        coverUri: 'tos/c1',
+        authorUid: '55555',
+        authorAvatar: 'https://p3.douyinpic.com/a.jpeg',
+        authorAvatarUri: 'tos/a1',
+        targetUid: '30001',
+        targetSecUid: 'MS4w_30001',
+        selfUid: '10001'
+      });
+      assert.equal(res.ok, true);
+      assert.equal(res.conversationId, '0:1:10001:30001');
+      assert.equal(res.conversationShortId, '888888888888888888');
+      assert.equal(res.serverMessageId, '99887766554433');
+
+      const createCall = calls.find((x) => x.url.includes('/v2/conversation/create'));
+      assert.ok(createCall, 'called create_conversation_v2 when no conversationId');
+      const createEnv = parseProto(createCall.body);
+      assert.equal(numField(createEnv[1]), 609);
+      const createBody = parseProto(firstField(parseProto(firstField(createEnv, 8)), 609));
+      assert.equal(numField(createBody[1]), 1);
+      const participants = asList(createBody[2]).map((v) => idField(v));
+      assert.deepEqual(participants, ['30001', '10001']);
+
+      const sendCall = calls.find((x) => x.url.includes('/v1/message/send'));
+      assert.ok(sendCall, 'called /v1/message/send');
+      const sendEnv = parseProto(sendCall.body);
+      assert.equal(numField(sendEnv[1]), 100);
+      const sendBody = parseProto(firstField(parseProto(firstField(sendEnv, 8)), 100));
+      assert.equal(strField(firstField(sendBody, 1)), '0:1:10001:30001');
+      assert.equal(numField(sendBody[2]), 1);
+      assert.equal(idField(sendBody[3]), '888888888888888888');
+      assert.equal(numField(sendBody[6]), 8);
+      assert.equal(strField(firstField(sendBody, 7)), 'new_ticket_1');
+      const contentJson = JSON.parse(strField(firstField(sendBody, 4)));
+      assert.equal(contentJson.itemId, '7799001122');
+      assert.equal(contentJson.aweType, 800);
+      assert.equal(contentJson.content_title, '分享测试视频');
+      assert.equal(contentJson.uid, '55555');
+      assert.equal(contentJson.cover_url.uri, 'tos/c1');
+      assert.equal(contentJson.content_thumb.uri, 'tos/a1');
+
+      const clientExtEntries = asList(sendBody[12]).map((b) => {
+        const kv = parseProto(b);
+        return [strField(firstField(kv, 1)), strField(firstField(kv, 2))];
+      });
+      assert.ok(clientExtEntries.some(([k, v]) => k === 's:send_ignore_ticket' && v === 'true'));
+    } finally {
+      setHttpTransport(null);
+    }
+  });
+
   console.log(`\nUnit tests complete: ${passed} passed, ${failed} failed.`);
   if (failed > 0) process.exit(1);
 }
