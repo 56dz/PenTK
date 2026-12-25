@@ -2,7 +2,7 @@
 
 面向网易有道词典笔（**X6 Pro / X7 / X7 Pro**，RK3562，aarch64）的抖音第三方客户端，参考抖音网页版深色沉浸视觉风格，运行于有道 **Falcon 小程序框架**（Vue 2 + QuickJS + Native C GStreamer/MPP/DRM 播放器）。
 
-![version](https://img.shields.io/badge/version-1.0.0-FE2C55)
+![version](https://img.shields.io/badge/version-1.0.1-FE2C55)
 ![platform](https://img.shields.io/badge/platform-Youdao%20X6%20Pro%20%7C%20X7%20%7C%20X7%20Pro-blue)
 ![license](https://img.shields.io/badge/license-GPL--3.0-green)
 

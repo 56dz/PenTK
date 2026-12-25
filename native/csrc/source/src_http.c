@@ -65,6 +65,7 @@
 
 #include "core/clock.h"
 #include "core/log.h"
+#include "session/cmd.h"
 
 extern char **environ;
 
@@ -201,13 +202,20 @@ static void log_argv(const char *tag, char *const argv[]) {
  */
 static void dump_argv_full(const char *tag, char *const argv[]) {
     char path[160];
-    FILE *fp;
+    int fd;
     int j;
+    if (!pb2_log_on()) return;
     snprintf(path, sizeof(path), "%s/argv-%s.txt", PB2_SRC_DIR, tag);
-    fp = fopen(path, "w");
-    if (!fp) return;
-    for (j = 0; argv[j]; j++) fprintf(fp, "%s\n", argv[j]);
-    fclose(fp);
+    fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (fd < 0) return;
+    for (j = 0; argv[j]; j++) {
+        size_t n = strlen(argv[j]);
+        ssize_t w1 = write(fd, argv[j], n);
+        ssize_t w2 = write(fd, "\n", 1);
+        (void)w1;
+        (void)w2;
+    }
+    close(fd);
 }
 
 /*
@@ -260,13 +268,26 @@ static void add_reconnect_args(char **argv, int *ip) {
     *ip = i;
 }
 
+static int has_ctrl_chars(const char *s) {
+    const unsigned char *p;
+    if (!s) return 0;
+    for (p = (const unsigned char *)s; *p; p++) {
+        if (*p < 0x20 || *p == 0x7f) return 1;
+    }
+    return 0;
+}
+
 static long long probe_video_keyframe_ms(const char *input, const char *ua, const char *ref,
                                         long long targetMs) {
-    char cmd[4096];
-    char uaarg[384];
-    char refarg[704];
-    char buf[512];
-    FILE *fp;
+    char hdrbuf[704];
+    char tsec[32];
+    char interval[40];
+    char out[4096];
+    char *argv[24];
+    int argc = 0;
+    char *line;
+    char *save = NULL;
+    int rc;
     long long k = -1;
 
     /*
@@ -283,67 +304,55 @@ static long long probe_video_keyframe_ms(const char *input, const char *ua, cons
 
     if (!input || !input[0] || targetMs <= 0) return -1;
     if (strncmp(input, "http://", 7) != 0 && strncmp(input, "https://", 8) != 0) return -1;
+    if (has_ctrl_chars(input)) return -1;
+    if (ua && ua[0] && has_ctrl_chars(ua)) return -1;
+    if (ref && ref[0] && has_ctrl_chars(ref)) return -1;
 
-    /* 参数都要单引号包住：UA 含空格和括号，Referer 含冒号和斜杠。
-     * 单引号内的单引号无法转义，直接放弃带该参数的探测（回退旧行为）。 */
-    uaarg[0] = '\0';
+    /*
+     * 【安全修复】使用 pb2_run（posix_spawn 固定 argv）直接调用 ffprobe，
+     * 绝不经过 /bin/sh 或 popen，彻底消除远端 URL 单引号/命令注入风险。
+     */
+    snprintf(tsec, sizeof(tsec), "%lld.%03lld", targetMs / 1000, targetMs % 1000);
+    snprintf(interval, sizeof(interval), "%s%%+1", tsec);
+
+    argv[argc++] = (char *)PB2_FFPROBE;
+    argv[argc++] = (char *)"-v";
+    argv[argc++] = (char *)"error";
     if (ua && ua[0]) {
-        if (strchr(ua, '\'')) return -1;
-        snprintf(uaarg, sizeof(uaarg), " -user_agent '%s'", ua);
+        argv[argc++] = (char *)"-user_agent";
+        argv[argc++] = (char *)ua;
     }
-    refarg[0] = '\0';
     if (ref && ref[0]) {
-        if (strchr(ref, '\'')) return -1;
-        snprintf(refarg, sizeof(refarg), " -headers 'Referer: %s'", ref);
+        snprintf(hdrbuf, sizeof(hdrbuf), "Referer: %s", ref);
+        argv[argc++] = (char *)"-headers";
+        argv[argc++] = hdrbuf;
     }
+    argv[argc++] = (char *)"-select_streams";
+    argv[argc++] = (char *)"v";
+    argv[argc++] = (char *)"-show_entries";
+    argv[argc++] = (char *)"packet=pts_time,flags";
+    argv[argc++] = (char *)"-read_intervals";
+    argv[argc++] = interval;
+    argv[argc++] = (char *)"-of";
+    argv[argc++] = (char *)"csv=p=0";
+    argv[argc++] = (char *)input;
+    argv[argc] = NULL;
 
-    /*
-     * 【窗口只用 +1，且第一行就是关键帧 —— 这是实测出来的，不是猜的】
-     *
-     * ffprobe 的 `-read_intervals T%+1` 会**先 seek 到 T 之前最近的关键帧**
-     * 再开始输出包，所以输出的第一行必然是 K（而不是从 T 精确开始）。设备实测：
-     *   T=28  -> 25.000000,K_     T=60  -> 55.000000,K_
-     *   T=200 -> 195.000000,K_    T=698 -> 695.000000,K_
-     * 耗时 616~760ms，与窗口大小基本无关（主要是 HTTP 建连）。
-     *
-     * 以前写的是「先用 %+2，失败再退 %+6」，但 %+2 经常拿不到 K（GOP 实测 5s，
-     * 从 T 起 2 秒内可能一个 K 都没有），于是**每次都要跑两遍 ffprobe**，
-     * 实测探测 1575ms（737+838），把 seek 端到端推到 3234ms。
-     * 改单次 %+1 后探测稳定在 ~700ms，端到端回落到 ~2000ms 以内。
-     */
-    /*
-     * 【致命 bug 修复】以前这里传的是 `targetMs / 1000`（整数除法，截断到秒）：
-     *   T=316629ms -> 传 316 -> ffprobe 从 316.000s 找关键帧 -> 拿到 310.910s
-     *   真实关键帧是 315.915s（实测 ffprobe -read_intervals 316.629%+1 第一行）
-     * 于是音频被 seek 到比视频早 5 秒的位置，A/V 偏 5s，matroskademux 被迫
-     * 丢视频追音频（Synchronizing stream 0 ... by advancing time），而视频
-     * 丢掉后必须等到下一个关键帧才能解码（GOP≈5s）→ 首次 seek 卡 11~12 秒
-     * 完全不出帧。改成毫秒精度的秒串（与 -ss 参数同格式）后偏差消失。
-     */
-    {
-        char tsec[32];
-        snprintf(tsec, sizeof(tsec), "%lld.%03lld", targetMs / 1000, targetMs % 1000);
-        snprintf(cmd, sizeof(cmd),
-                 "%s -v error%s%s -select_streams v -show_entries packet=pts_time,flags "
-                 "-read_intervals %s%%+1 -of csv=p=0 '%s' 2>/dev/null",
-                 PB2_FFPROBE, uaarg, refarg, tsec, input);
-    }
-
-    fp = popen(cmd, "r");
-    if (!fp) {
-        pb2_logf("kf: popen failed (%s)", strerror(errno));
+    out[0] = '\0';
+    rc = pb2_run(argv, out, (int)sizeof(out), 8000);
+    if (rc < 0) {
+        pb2_logf("kf: ffprobe spawn failed (rc=%d)", rc);
         return -1;
     }
-    while (fgets(buf, sizeof(buf), fp)) {
+    for (line = strtok_r(out, "\r\n", &save); line; line = strtok_r(NULL, "\r\n", &save)) {
         /* 行格式 "55.054813,K_" —— 逗号后是 flags，K 表示关键帧 */
-        char *comma = strchr(buf, ',');
+        char *comma = strchr(line, ',');
         if (!comma) continue;
         if (strncmp(comma + 1, "K", 1) != 0) continue;
         *comma = '\0';
-        k = (long long)(atof(buf) * 1000.0 + 0.5);
+        k = (long long)(atof(line) * 1000.0 + 0.5);
         break;
     }
-    pclose(fp);
 
     /*
      * 一次没探到 K 就放弃，调用方回退「音频也用 T」= 旧行为（有静音但不错位）。

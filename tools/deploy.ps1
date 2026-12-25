@@ -24,7 +24,9 @@ if (-not $SkipBuild) {
   if (Test-Path '.falcon_') { Remove-Item -Recurse -Force '.falcon_' }
   & $node18 $cli -q -p
   if ($LASTEXITCODE -ne 0) { throw 'aiot-vue-cli build failed' }
-  Copy-Item -Force "$root\$appid.1_0_0.amr" "$root\PenDouyin.amr"
+  $pkg = Get-Content (Join-Path $root 'package.json') -Raw | ConvertFrom-Json
+  $verTag = ($pkg.version -replace '\.', '_')
+  Copy-Item -Force "$root\$appid.$verTag.amr" "$root\PenDouyin.amr"
 }
 
 $amr = Join-Path $root 'PenDouyin.amr'

@@ -52,8 +52,55 @@ export function parseCookieString(s) {
   return out;
 }
 
+const ALLOWED_REDIRECT_SUFFIXES = [
+  '.douyin.com',
+  '.snssdk.com',
+  '.bytedance.com',
+  '.iesdouyin.com',
+  '.toutiao.com',
+  '.amemv.com'
+];
+
+export function isAllowedDouyinRedirect(urlStr) {
+  const s = String(urlStr || '').trim();
+  const authMatch = s.match(/^https?:\/\/([^/?#]+)/i);
+  if (!authMatch) return false;
+  const authority = authMatch[1];
+  // Reject userinfo (@) and backslash (\) authority confusion bypasses
+  if (authority.indexOf('@') >= 0 || authority.indexOf('\\') >= 0) return false;
+  let p;
+  try {
+    p = parseUrl(s);
+  } catch (e) {
+    return false;
+  }
+  if (p.protocol !== 'https:') return false;
+  const host = String(p.hostname || '').toLowerCase();
+  if (!host) return false;
+  for (let i = 0; i < ALLOWED_REDIRECT_SUFFIXES.length; i++) {
+    const suf = ALLOWED_REDIRECT_SUFFIXES[i];
+    if (host === suf.slice(1) || host.endsWith(suf)) return true;
+  }
+  return false;
+}
+
+function cookieDomainMatches(reqHost, cookieDomain) {
+  const h = String(reqHost || '').toLowerCase();
+  const d = String(cookieDomain || '').toLowerCase().replace(/^\./, '');
+  if (!d) return true;
+  return h === d || h.endsWith('.' + d);
+}
+
+function cookiePathMatches(reqPath, cookiePath) {
+  const p = reqPath || '/';
+  const cp = cookiePath || '/';
+  if (cp === '/') return true;
+  return p === cp || p.indexOf(cp.endsWith('/') ? cp : (cp + '/')) === 0;
+}
+
 export class CookieJar {
   constructor(initial) {
+    this.meta = {};
     if (typeof initial === 'string') {
       this.map = parseCookieString(initial);
     } else if (initial && typeof initial === 'object') {
@@ -62,41 +109,171 @@ export class CookieJar {
       this.map = {};
     }
   }
-  get(name) { return this.map[name]; }
-  set(name, value) { if (name) this.map[name] = String(value); }
-  clear() { this.map = {}; }
-  absorb(res) {
+  get(name) {
+    const m = this.meta[name];
+    if (m && m.expiresAt > 0 && Date.now() >= m.expiresAt) {
+      delete this.map[name];
+      delete this.meta[name];
+      return undefined;
+    }
+    return this.map[name];
+  }
+  set(name, value, attrs) {
+    if (!name) return;
+    if (attrs && attrs.expiresAt > 0 && Date.now() >= attrs.expiresAt) {
+      delete this.map[name];
+      delete this.meta[name];
+      return;
+    }
+    this.map[name] = String(value);
+    if (attrs) {
+      this.meta[name] = {
+        domain: attrs.domain || '',
+        path: attrs.path || '/',
+        secure: !!attrs.secure,
+        expiresAt: attrs.expiresAt || 0
+      };
+    } else {
+      delete this.meta[name];
+    }
+  }
+  delete(name) {
+    delete this.map[name];
+    delete this.meta[name];
+  }
+  clear() {
+    this.map = {};
+    this.meta = {};
+  }
+  absorb(res, reqUrl) {
     if (!res) return;
+    let reqHost = '';
+    if (reqUrl) {
+      try { reqHost = parseUrl(reqUrl).hostname.toLowerCase(); } catch (e) { /* ignore */ }
+    }
     const setCookies = Array.isArray(res.setCookies) ? res.setCookies : [];
+    const now = Date.now();
     for (let i = 0; i < setCookies.length; i++) {
-      const first = String(setCookies[i]).split(';')[0];
+      const parts = String(setCookies[i]).split(';');
+      const first = parts[0] || '';
       const eq = first.indexOf('=');
-      if (eq > 0) {
-        const k = first.slice(0, eq).trim();
-        const v = first.slice(eq + 1).trim();
-        if (k) this.map[k] = v;
+      if (eq <= 0) continue;
+      const k = first.slice(0, eq).trim();
+      const v = first.slice(eq + 1).trim();
+      if (!k) continue;
+
+      let domain = '';
+      let path = '/';
+      let secure = false;
+      let expiresAt = 0;
+      let expired = false;
+      for (let j = 1; j < parts.length; j++) {
+        const attr = parts[j].trim();
+        if (!attr) continue;
+        const aEq = attr.indexOf('=');
+        const aKey = (aEq >= 0 ? attr.slice(0, aEq) : attr).trim().toLowerCase();
+        const aVal = aEq >= 0 ? attr.slice(aEq + 1).trim() : '';
+        if (aKey === 'domain' && aVal) {
+          domain = aVal.toLowerCase().replace(/^\./, '');
+        } else if (aKey === 'path' && aVal) {
+          path = aVal;
+        } else if (aKey === 'secure') {
+          secure = true;
+        } else if (aKey === 'max-age') {
+          const sec = Number(aVal);
+          if (isFinite(sec)) {
+            if (sec <= 0) expired = true;
+            else expiresAt = now + sec * 1000;
+          }
+        } else if (aKey === 'expires' && aVal && expiresAt === 0) {
+          const ts = Date.parse(aVal);
+          if (isFinite(ts)) {
+            if (ts <= now) expired = true;
+            else expiresAt = ts;
+          }
+        }
+      }
+      if (domain && reqHost && !cookieDomainMatches(reqHost, domain)) {
+        continue;
+      }
+      if (expired) {
+        this.delete(k);
+      } else {
+        this.set(k, v, {
+          domain: domain || reqHost,
+          path: path,
+          secure: secure,
+          expiresAt: expiresAt
+        });
       }
     }
     const hm = res.headersMap || {};
-    if (hm['x-ms-token']) this.map.msToken = hm['x-ms-token'];
-    if (hm['x-tt-passport-mfa-token']) this.map.passport_mfa_token = hm['x-tt-passport-mfa-token'];
+    if (hm['x-ms-token']) this.set('msToken', hm['x-ms-token']);
+    if (hm['x-tt-passport-mfa-token']) this.set('passport_mfa_token', hm['x-tt-passport-mfa-token']);
   }
-  toString() {
+  cookieHeaderFor(urlStr) {
+    let p = null;
+    try { p = parseUrl(urlStr); } catch (e) { /* ignore */ }
+    const isHttps = p ? p.protocol === 'https:' : true;
+    const reqHost = p ? p.hostname.toLowerCase() : '';
+    const reqPath = p ? p.pathname : '/';
+    const now = Date.now();
     const keys = Object.keys(this.map);
     const parts = [];
     for (let i = 0; i < keys.length; i++) {
-      parts.push(keys[i] + '=' + this.map[keys[i]]);
+      const k = keys[i];
+      const m = this.meta[k];
+      if (m) {
+        if (m.expiresAt > 0 && now >= m.expiresAt) {
+          delete this.map[k];
+          delete this.meta[k];
+          continue;
+        }
+        if (m.secure && !isHttps) continue;
+        if (reqHost && m.domain && !cookieDomainMatches(reqHost, m.domain)) continue;
+        if (reqPath && m.path && !cookiePathMatches(reqPath, m.path)) continue;
+      }
+      parts.push(k + '=' + this.map[k]);
+    }
+    return parts.join('; ');
+  }
+  toString() {
+    const now = Date.now();
+    const keys = Object.keys(this.map);
+    const parts = [];
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const m = this.meta[k];
+      if (m && m.expiresAt > 0 && now >= m.expiresAt) {
+        delete this.map[k];
+        delete this.meta[k];
+        continue;
+      }
+      parts.push(k + '=' + this.map[k]);
     }
     return parts.join('; ');
   }
   toJSON() {
-    return Object.assign({}, this.map);
+    const now = Date.now();
+    const out = {};
+    const keys = Object.keys(this.map);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const m = this.meta[k];
+      if (m && m.expiresAt > 0 && now >= m.expiresAt) {
+        delete this.map[k];
+        delete this.meta[k];
+        continue;
+      }
+      out[k] = this.map[k];
+    }
+    return out;
   }
   get uifid() {
-    return this.map.UIFID || this.map.UIFID_TEMP || '';
+    return this.get('UIFID') || this.get('UIFID_TEMP') || '';
   }
   hasSession() {
-    return !!(this.map.sessionid || this.map.sessionid_ss);
+    return !!(this.get('sessionid') || this.get('sessionid_ss'));
   }
 }
 
@@ -240,30 +417,82 @@ export class DouyinClient {
       queryStr = webSignQuery(queryStr, uid);
     }
 
-    const fullUrl = parsed.protocol + '//' + parsed.host + parsed.pathname + (queryStr ? '?' + queryStr : '');
-    const h = Object.assign({
+    let fullUrl = parsed.protocol + '//' + parsed.host + parsed.pathname + (queryStr ? '?' + queryStr : '');
+    let curMethod = String(method || 'GET').toUpperCase();
+    let curPayload = payload;
+    const baseHeaders = Object.assign({
       'User-Agent': this.ua,
-      'Cookie': this.jar.toString(),
       'Referer': o.referer || 'https://www.douyin.com/'
     }, o.headers || {});
-    if (this.jar.uifid && !h.uifid && !h.UIFID) h.uifid = this.jar.uifid;
+    if (this.jar.uifid && !baseHeaders.uifid && !baseHeaders.UIFID) baseHeaders.uifid = this.jar.uifid;
     if (o.form || (o.formString !== undefined && o.formString !== null)) {
-      const hasCt = Object.keys(h).some(function (k) { return k.toLowerCase() === 'content-type'; });
-      if (!hasCt) h['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8';
+      const hasCt = Object.keys(baseHeaders).some(function (k) { return k.toLowerCase() === 'content-type'; });
+      if (!hasCt) baseHeaders['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8';
     }
 
-    const res = await dyHttpRequest({
-      method: method,
-      url: fullUrl,
-      headers: h,
-      body: payload,
-      timeoutMs: o.timeoutMs || 20000,
-      binaryResp: !!o.binaryResp
-    });
-    this.jar.absorb(res);
-    const hm = res.headersMap || {};
-    const riskHeader = hm['bdturing-verify'] || hm['x-vc-bdturing-parameters'];
-    if (riskHeader) this.lastRiskData = riskHeader;
+    let res = null;
+    for (let hop = 0; hop <= 5; hop++) {
+      const h = Object.assign({}, baseHeaders);
+      const hasCookieHeader = Object.keys(h).some(function (k) { return k.toLowerCase() === 'cookie'; });
+      if (!hasCookieHeader) {
+        h.Cookie = this.jar.cookieHeaderFor(fullUrl);
+      }
+      res = await dyHttpRequest({
+        method: curMethod,
+        url: fullUrl,
+        headers: h,
+        body: curPayload,
+        timeoutMs: o.timeoutMs || 20000,
+        binaryResp: !!o.binaryResp
+      });
+      this.jar.absorb(res, fullUrl);
+      const hm = res.headersMap || {};
+      const riskHeader = hm['bdturing-verify'] || hm['x-vc-bdturing-parameters'];
+      if (riskHeader) this.lastRiskData = riskHeader;
+
+      const status = Number(res.status) || 0;
+      const loc = hm.location;
+      if ((status === 301 || status === 302 || status === 303 || status === 307 || status === 308) && loc && hop < 5) {
+        const curParsed = parseUrl(fullUrl);
+        let nextUrl = loc;
+        if (loc.indexOf('//') === 0) {
+          nextUrl = 'https:' + loc;
+        } else if (loc.charAt(0) === '/') {
+          nextUrl = curParsed.protocol + '//' + curParsed.host + loc;
+        } else if (!/^https?:\/\//i.test(loc)) {
+          const basePath = curParsed.pathname.slice(0, curParsed.pathname.lastIndexOf('/') + 1);
+          nextUrl = curParsed.protocol + '//' + curParsed.host + basePath + loc;
+        }
+        if (!isAllowedDouyinRedirect(nextUrl)) {
+          break;
+        }
+        const nextParsed = parseUrl(nextUrl);
+        const hostChanged = nextParsed.hostname.toLowerCase() !== curParsed.hostname.toLowerCase();
+        if (hostChanged) {
+          const hk = Object.keys(baseHeaders);
+          for (let hi = 0; hi < hk.length; hi++) {
+            const lk = hk[hi].toLowerCase();
+            if (lk === 'authorization' || lk === 'host' || lk === 'x-secsdk-csrf-token' || lk === 'cookie') {
+              delete baseHeaders[hk[hi]];
+            }
+          }
+        }
+        if (status === 303 || ((status === 301 || status === 302) && curMethod === 'POST')) {
+          curMethod = 'GET';
+          curPayload = null;
+          const hk = Object.keys(baseHeaders);
+          for (let hi = 0; hi < hk.length; hi++) {
+            const lk = hk[hi].toLowerCase();
+            if (lk === 'content-type' || lk === 'content-length') {
+              delete baseHeaders[hk[hi]];
+            }
+          }
+        }
+        fullUrl = nextUrl;
+        continue;
+      }
+      break;
+    }
     return res;
   }
 
@@ -594,7 +823,7 @@ export class DouyinClient {
       };
     }
     if (data.status === 'confirmed') {
-      if (data.redirect_url) {
+      if (data.redirect_url && isAllowedDouyinRedirect(data.redirect_url)) {
         try {
           await this.request('GET', data.redirect_url, { referer: 'https://www.douyin.com/', timeoutMs: 10000 });
         } catch (e) { /* cookie already absorbed */ }

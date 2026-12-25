@@ -118,7 +118,7 @@ int pb2_mixer_pre_mute(void);
 
 /*
  * 蓝牙 A2DP 音频输出设备探测（返回 ALSA PCM 名，如
- * `bluealsa:DEV=B0:A3:F2:AD:7E:FA,PROFILE=a2dp`）。
+ * `bluealsa:DEV=AA:BB:CC:DD:EE:FF,PROFILE=a2dp`）。
  *
  * 【2026-11-01 用户反馈】「我连上蓝牙耳机了，播放视频的声音还是外放」。
  *
@@ -145,8 +145,8 @@ int pb2_mixer_pre_mute(void);
 int pb2_bt_pcm_detect(char *out, int out_cap);
 
 /*
- * 取某台蓝牙设备的别名（"Redmi Buds 6"），用于拼 bluealsa 的 mixer 控件名
- * （形如 "Redmi Buds 6 - A2DP"）。mac 传 "B0:A3:F2:AD:7E:FA" 这种格式。
+ * 取某台蓝牙设备的别名（"BT Headset"），用于拼 bluealsa 的 mixer 控件名
+ * （形如 "BT Headset - A2DP"）。mac 传 "AA:BB:CC:DD:EE:FF" 这种格式。
  * 成功返回 0 并写 out，失败返回 -1。
  *
  * 为什么要这个：bluealsa 把每台设备的 AVRCP 绝对音量暴露成一个独立 mixer

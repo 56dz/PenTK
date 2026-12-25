@@ -127,12 +127,23 @@ export async function dyHttpRequest(req) {
       if (r === null || r === undefined) {
         if (Date.now() - t0 > timeoutMs + 3000) {
           clearInterval(timer);
+          if (typeof mod.cancel === 'function') {
+            try { mod.cancel(id); } catch (e) { /* ignore */ }
+          }
           reject(new Error('DYHTTP_TIMEOUT: 请求超时(' + timeoutMs + 'ms)'));
         }
         return;
       }
       clearInterval(timer);
+      if (r.insecure) {
+        reject(new Error('CERT_VERIFY_FAILED: 拒绝不安全 TLS 连接，请检查设备时间与网络'));
+        return;
+      }
       if (r.error && !r.status) {
+        if (String(r.error).indexOf('CERT_VERIFY_FAILED') === 0) {
+          reject(new Error('CERT_VERIFY_FAILED: 证书校验失败，请检查词典笔系统时间与网络'));
+          return;
+        }
         reject(new Error('DYHTTP_NET: ' + r.error));
         return;
       }

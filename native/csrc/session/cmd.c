@@ -989,29 +989,72 @@ int pb2_force_sound(void) {
  */
 
 #define PB2_BTCTL "/usr/bin/bluetoothctl"
-#define PB2_BT_LIST_CMD "/usr/bin/bluealsa-aplay -L 2>/dev/null"
+#define PB2_BLUEALSA_APLAY "/usr/bin/bluealsa-aplay"
 #define PB2_BT_MAX_DEVS 8
+
+static int is_valid_bt_mac(const char *mac) {
+    int i;
+    if (!mac || strlen(mac) != 17) return 0;
+    for (i = 0; i < 17; i++) {
+        if ((i % 3) == 2) {
+            if (mac[i] != ':') return 0;
+        } else {
+            char c = mac[i];
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
+static void redact_bt_pcm_log(const char *src, char *dst, size_t cap) {
+    size_t i = 0;
+    const char *dev;
+    if (!dst || cap == 0) return;
+    if (!src) {
+        dst[0] = '\0';
+        return;
+    }
+    snprintf(dst, cap, "%s", src);
+    dev = strstr(dst, "DEV=");
+    if (dev && strlen(dev + 4) >= 17) {
+        char mac[18];
+        memcpy(mac, dev + 4, 17);
+        mac[17] = '\0';
+        if (is_valid_bt_mac(mac)) {
+            char *m = (char *)(dev + 4);
+            /* 仅保留 OUI 前 3 字节：XX:XX:XX:**:**:** */
+            for (i = 9; i < 17; i++) {
+                if (m[i] != ':') m[i] = '*';
+            }
+        }
+    }
+}
 
 /* 单台设备是否「已连接 + 有 A2DP Sink」→ 1/0 */
 static int bt_dev_is_connected_sink(const char *mac) {
-    char cmd[192];
-    char line[256];
-    FILE *fp;
+    char *argv[4];
+    char out[4096];
+    char *line;
+    char *save = NULL;
     int connected = 0;
     int sink = 0;
 
-    if (!mac || !mac[0]) return 0;
-    snprintf(cmd, sizeof(cmd), "%s info '%s' 2>/dev/null", PB2_BTCTL, mac);
-    fp = popen(cmd, "r");
-    if (!fp) return 0;
-    while (fgets(line, sizeof(line), fp)) {
+    if (!is_valid_bt_mac(mac)) return 0;
+    argv[0] = (char *)PB2_BTCTL;
+    argv[1] = (char *)"info";
+    argv[2] = (char *)mac;
+    argv[3] = NULL;
+    out[0] = '\0';
+    if (pb2_run(argv, out, (int)sizeof(out), 4000) < 0) return 0;
+    for (line = strtok_r(out, "\r\n", &save); line; line = strtok_r(NULL, "\r\n", &save)) {
         if (strstr(line, "Connected: yes")) {
             connected = 1;
         } else if (strstr(line, "Audio Sink")) {
             sink = 1;
         }
     }
-    pclose(fp);
     return (connected && sink) ? 1 : 0;
 }
 
@@ -1020,24 +1063,25 @@ static int bt_detect_via_bluez(char *out, int out_cap) {
     char macs[PB2_BT_MAX_DEVS][24];
     int n_mac = 0;
     int i;
-    char cmd[192];
-    char line[256];
-    FILE *fp;
+    char *argv[3];
+    char buf[4096];
+    char *line;
+    char *save = NULL;
 
-    snprintf(cmd, sizeof(cmd), "%s devices 2>/dev/null", PB2_BTCTL);
-    fp = popen(cmd, "r");
-    if (!fp) return -1;
-    while (fgets(line, sizeof(line), fp) && n_mac < PB2_BT_MAX_DEVS) {
-        /* 形如 "Device B0:A3:F2:AD:7E:FA Redmi Buds 6" */
+    argv[0] = (char *)PB2_BTCTL;
+    argv[1] = (char *)"devices";
+    argv[2] = NULL;
+    buf[0] = '\0';
+    if (pb2_run(argv, buf, (int)sizeof(buf), 4000) < 0) return -1;
+    for (line = strtok_r(buf, "\r\n", &save); line && n_mac < PB2_BT_MAX_DEVS; line = strtok_r(NULL, "\r\n", &save)) {
+        /* 形如 "Device AA:BB:CC:DD:EE:FF BT Headset" */
         char mac[24];
         if (strncmp(line, "Device ", 7) != 0) continue;
         if (sscanf(line + 7, "%23s", mac) != 1) continue;
-        /* MAC 形如 XX:XX:XX:XX:XX:XX，长度 17 */
-        if (strlen(mac) != 17 || mac[2] != ':' || mac[5] != ':') continue;
+        if (!is_valid_bt_mac(mac)) continue;
         snprintf(macs[n_mac], sizeof(macs[n_mac]), "%s", mac);
         n_mac++;
     }
-    pclose(fp); /* 先关外层 pipe 再逐台 info，避免嵌套 popen 管道缠绕 */
 
     for (i = 0; i < n_mac; i++) {
         if (!bt_dev_is_connected_sink(macs[i])) continue;
@@ -1048,8 +1092,11 @@ static int bt_detect_via_bluez(char *out, int out_cap) {
 }
 
 int pb2_bt_pcm_detect(char *out, int out_cap) {
-    FILE *fp;
-    char line[256];
+    char *argv[3];
+    char buf[4096];
+    char masked[256];
+    char *line;
+    char *save = NULL;
 
     if (!out || out_cap <= 0) return -1;
     out[0] = '\0';
@@ -1057,13 +1104,14 @@ int pb2_bt_pcm_detect(char *out, int out_cap) {
     /* ① 首选 bluealsa-aplay -L（拿到的是完整 PCM 名，最省事）
      * 坑 4（X7 Pro 真机工单 #4）：bluealsa-aplay -L 在 X7 Pro 上不会崩溃，
      * 但会同时列出 PROFILE=sco（通话 8k/16k 单声道）和 PROFILE=a2dp，且 sco
-     * 常排在第一行！旧代码命中第一条 "bluealsa:" 就直接返回，导致误选 SCO：
-     * 音质变成通话单声道、AVRCP 音量失效、且触发约 1.3s 额外音画不同步。
-     * 必须只接受 PROFILE=a2dp，跳过 sco；若列表里无 a2dp 则走 BlueZ 回退。 */
-    fp = popen(PB2_BT_LIST_CMD, "r");
-    if (fp) {
+     * 常排在第一行！必须只接受 PROFILE=a2dp，跳过 sco。 */
+    argv[0] = (char *)PB2_BLUEALSA_APLAY;
+    argv[1] = (char *)"-L";
+    argv[2] = NULL;
+    buf[0] = '\0';
+    if (pb2_run(argv, buf, (int)sizeof(buf), 4000) >= 0) {
         int saw_sco = 0;
-        while (fgets(line, sizeof(line), fp)) {
+        for (line = strtok_r(buf, "\r\n", &save); line; line = strtok_r(NULL, "\r\n", &save)) {
             char *p = strstr(line, "bluealsa:");
             if (p) {
                 char *end = p;
@@ -1086,12 +1134,11 @@ int pb2_bt_pcm_detect(char *out, int out_cap) {
                     continue;
                 }
                 memcpy(out, cand, len + 1);
-                pclose(fp);
-                pb2_logf("bt: pcm via bluealsa-aplay -L -> %s", out);
+                redact_bt_pcm_log(out, masked, sizeof(masked));
+                pb2_logf("bt: pcm via bluealsa-aplay -L -> %s", masked);
                 return 0;
             }
         }
-        pclose(fp);
         if (saw_sco) {
             pb2_logf("bt: bluealsa-aplay -L only listed SCO, fallback to bluetoothctl A2DP");
         }
@@ -1099,7 +1146,8 @@ int pb2_bt_pcm_detect(char *out, int out_cap) {
 
     /* ② 回退 BlueZ（本机 bluealsa-aplay -L 会崩，这是实际生效的路径） */
     if (bt_detect_via_bluez(out, out_cap) == 0) {
-        pb2_logf("bt: pcm via bluetoothctl -> %s", out);
+        redact_bt_pcm_log(out, masked, sizeof(masked));
+        pb2_logf("bt: pcm via bluetoothctl -> %s", masked);
         return 0;
     }
 
@@ -1108,36 +1156,32 @@ int pb2_bt_pcm_detect(char *out, int out_cap) {
 }
 
 int pb2_bt_name_detect(const char *mac, char *out, int out_cap) {
-    char cmd[192];
-    char line[256];
-    FILE *fp;
+    char *argv[3];
+    char buf[4096];
+    char *line;
+    char *save = NULL;
 
-    if (!mac || !mac[0] || !out || out_cap <= 0) return -1;
+    if (!is_valid_bt_mac(mac) || !out || out_cap <= 0) return -1;
     out[0] = '\0';
-    snprintf(cmd, sizeof(cmd), "%s devices 2>/dev/null", PB2_BTCTL);
-    fp = popen(cmd, "r");
-    if (!fp) return -1;
-    while (fgets(line, sizeof(line), fp)) {
-        /* 形如 "Device B0:A3:F2:AD:7E:FA Redmi Buds 6" */
+    argv[0] = (char *)PB2_BTCTL;
+    argv[1] = (char *)"devices";
+    argv[2] = NULL;
+    buf[0] = '\0';
+    if (pb2_run(argv, buf, (int)sizeof(buf), 4000) < 0) return -1;
+    for (line = strtok_r(buf, "\r\n", &save); line; line = strtok_r(NULL, "\r\n", &save)) {
+        /* 形如 "Device AA:BB:CC:DD:EE:FF BT Headset" */
         char m[24];
         char *name;
-        char *nl;
         if (strncmp(line, "Device ", 7) != 0) continue;
         if (sscanf(line + 7, "%23s", m) != 1) continue;
         if (strcmp(m, mac) != 0) continue;
         /* 名字在 MAC 之后，前导一个空格 */
         name = line + 7 + strlen(m);
         while (*name == ' ' || *name == '\t') name++;
-        nl = strchr(name, '\n');
-        if (nl) *nl = '\0';
-        nl = strchr(name, '\r');
-        if (nl) *nl = '\0';
         if (!name[0]) continue;
         snprintf(out, (size_t)out_cap, "%s", name);
-        pclose(fp);
         return 0;
     }
-    pclose(fp);
     return -1;
 }
 

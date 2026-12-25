@@ -26,11 +26,13 @@
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 /* ---------------- libcurl 最小声明 ---------------- */
@@ -166,12 +168,22 @@ static int is_cert_error(int code) {
     }
 }
 
+#define DYHTTP_JOB_TTL_MS 60000LL
+#define DYHTTP_MAX_DONE_JOBS 32
+
+static long long mono_now_ms(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+    return (long long)ts.tv_sec * 1000LL + (long long)(ts.tv_nsec / 1000000L);
+}
+
 /* ---------------- 异步任务 ---------------- */
 struct dy_job {
     int id;
     int state;      /* 0=进行中, 1=完成 */
     int cancelled;
     int binaryResp;
+    long long finishedAtMs;
     char *method;
     char *url;
     char *headers;
@@ -205,12 +217,46 @@ static void job_free(struct dy_job *j) {
     free(j);
 }
 
-static int perform_once(struct dy_job *j, int insecure) {
+static void prune_stale_jobs_locked(long long nowMs) {
+    struct dy_job **pp = &g_jobs;
+    int doneCount = 0;
+
+    while (*pp) {
+        struct dy_job *j = *pp;
+        if (j->state == 1 && nowMs > 0 && j->finishedAtMs > 0 &&
+            (nowMs - j->finishedAtMs) > DYHTTP_JOB_TTL_MS) {
+            *pp = j->next;
+            job_free(j);
+            continue;
+        }
+        if (j->state == 1) doneCount++;
+        pp = &j->next;
+    }
+
+    while (doneCount > DYHTTP_MAX_DONE_JOBS) {
+        struct dy_job **oldestPP = NULL;
+        long long oldestTs = 0;
+        for (pp = &g_jobs; *pp; pp = &(*pp)->next) {
+            struct dy_job *j = *pp;
+            if (j->state != 1) continue;
+            if (!oldestPP || j->finishedAtMs < oldestTs) {
+                oldestPP = pp;
+                oldestTs = j->finishedAtMs;
+            }
+        }
+        if (!oldestPP) break;
+        struct dy_job *victim = *oldestPP;
+        *oldestPP = victim->next;
+        job_free(victim);
+        doneCount--;
+    }
+}
+
+static int perform_once(struct dy_job *j) {
     CURL *h;
     CURL_slist *list = NULL;
     int code;
     long status = 0;
-    int isPost = 0;
 
     h = curl_easy_init();
     if (!h) {
@@ -239,7 +285,6 @@ static int perform_once(struct dy_job *j, int insecure) {
     if (list) curl_easy_setopt(h, CURLOPT_HTTPHEADER, list);
 
     if (j->method && (strcasecmp(j->method, "POST") == 0)) {
-        isPost = 1;
         curl_easy_setopt(h, CURLOPT_POST, 1L);
         curl_easy_setopt(h, CURLOPT_POSTFIELDS, j->body ? (const char *)j->body : "");
         curl_easy_setopt(h, CURLOPT_POSTFIELDSIZE, j->bodyLen);
@@ -248,7 +293,6 @@ static int perform_once(struct dy_job *j, int insecure) {
     } else {
         curl_easy_setopt(h, CURLOPT_HTTPGET, 1L);
     }
-    (void)isPost;
 
     curl_easy_setopt(h, CURLOPT_WRITEFUNCTION, write_cb);
     curl_easy_setopt(h, CURLOPT_WRITEDATA, &j->out);
@@ -256,30 +300,31 @@ static int perform_once(struct dy_job *j, int insecure) {
     curl_easy_setopt(h, CURLOPT_HEADERDATA, &j->respHeaders);
     curl_easy_setopt(h, CURLOPT_TIMEOUT_MS, j->timeoutMs);
     curl_easy_setopt(h, CURLOPT_CONNECTTIMEOUT_MS, 15000L);
-    curl_easy_setopt(h, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(h, CURLOPT_MAXREDIRS, 5L);
+    /* 禁止 libcurl 自动跟随重定向，防止自定义 Cookie 头在跨域跳转时泄露 */
+    curl_easy_setopt(h, CURLOPT_FOLLOWLOCATION, 0L);
+    curl_easy_setopt(h, CURLOPT_MAXREDIRS, 0L);
     curl_easy_setopt(h, CURLOPT_NOSIGNAL, 1L);
     /* 允许 gzip/deflate 透明解压（设备已链接 zlib 1.2.11） */
     curl_easy_setopt(h, CURLOPT_ACCEPT_ENCODING, "");
 
-    if (insecure) {
-        curl_easy_setopt(h, CURLOPT_SSL_VERIFYPEER, 0L);
-        curl_easy_setopt(h, CURLOPT_SSL_VERIFYHOST, 0L);
-    } else {
-        curl_easy_setopt(h, CURLOPT_SSL_VERIFYPEER, 1L);
-        curl_easy_setopt(h, CURLOPT_SSL_VERIFYHOST, 2L);
-    }
+    /* 始终严格校验 TLS 证书与主机名，严禁静默降级 */
+    curl_easy_setopt(h, CURLOPT_SSL_VERIFYPEER, 1L);
+    curl_easy_setopt(h, CURLOPT_SSL_VERIFYHOST, 2L);
 
     code = curl_easy_perform(h);
     j->curlCode = code;
-    j->insecure = insecure ? 1 : 0;
+    j->insecure = 0;
     if (code == 0) {
         curl_easy_getinfo(h, CURLINFO_RESPONSE_CODE, &status);
         j->status = status;
     } else {
-        char tmp[160];
+        char tmp[192];
         const char *msg = curl_easy_strerror(code);
-        snprintf(tmp, sizeof(tmp), "curl#%d: %s", code, msg ? msg : "unknown");
+        if (is_cert_error(code)) {
+            snprintf(tmp, sizeof(tmp), "CERT_VERIFY_FAILED: curl#%d: %s", code, msg ? msg : "unknown");
+        } else {
+            snprintf(tmp, sizeof(tmp), "curl#%d: %s", code, msg ? msg : "unknown");
+        }
         j->errMsg = dup_str(tmp);
     }
 
@@ -290,18 +335,11 @@ static int perform_once(struct dy_job *j, int insecure) {
 
 static void *job_thread(void *arg) {
     struct dy_job *j = (struct dy_job *)arg;
-    perform_once(j, 0);
-    if (j->curlCode != 0 && is_cert_error(j->curlCode)) {
-        free(j->out.data);
-        memset(&j->out, 0, sizeof(j->out));
-        hdr_list_free(&j->respHeaders);
-        free(j->errMsg);
-        j->errMsg = NULL;
-        perform_once(j, 1);
-    }
+    perform_once(j);
 
     pthread_mutex_lock(&g_mu);
     j->state = 1;
+    j->finishedAtMs = mono_now_ms();
     if (j->cancelled) {
         struct dy_job **pp = &g_jobs;
         while (*pp && *pp != j) pp = &(*pp)->next;
@@ -310,6 +348,7 @@ static void *job_thread(void *arg) {
         job_free(j);
         return NULL;
     }
+    prune_stale_jobs_locked(j->finishedAtMs);
     pthread_mutex_unlock(&g_mu);
     return NULL;
 }
@@ -370,11 +409,13 @@ static JSValue js_start_request(JSContext *ctx, JSValueConst this_val, int argc,
         if (abPtr != NULL) {
             if (abLen > 0) {
                 j->body = (unsigned char *)malloc(abLen + 1);
-                if (j->body) {
-                    memcpy(j->body, abPtr, abLen);
-                    j->body[abLen] = 0;
-                    j->bodyLen = (long)abLen;
+                if (!j->body) {
+                    job_free(j);
+                    return JS_NewInt32(ctx, 0);
                 }
+                memcpy(j->body, abPtr, abLen);
+                j->body[abLen] = 0;
+                j->bodyLen = (long)abLen;
             }
         } else {
             /* 清除 JS_GetArrayBuffer 在非 ArrayBuffer 参数上设置的 TypeError */
@@ -384,11 +425,14 @@ static JSValue js_start_request(JSContext *ctx, JSValueConst this_val, int argc,
             const char *bodyStr = JS_ToCStringLen(ctx, &strLen, argv[3]);
             if (bodyStr) {
                 j->body = (unsigned char *)malloc(strLen + 1);
-                if (j->body) {
-                    memcpy(j->body, bodyStr, strLen);
-                    j->body[strLen] = 0;
-                    j->bodyLen = (long)strLen;
+                if (!j->body) {
+                    JS_FreeCString(ctx, bodyStr);
+                    job_free(j);
+                    return JS_NewInt32(ctx, 0);
                 }
+                memcpy(j->body, bodyStr, strLen);
+                j->body[strLen] = 0;
+                j->bodyLen = (long)strLen;
                 JS_FreeCString(ctx, bodyStr);
             }
         }
@@ -400,6 +444,7 @@ static JSValue js_start_request(JSContext *ctx, JSValueConst this_val, int argc,
     }
 
     pthread_mutex_lock(&g_mu);
+    prune_stale_jobs_locked(mono_now_ms());
     j->id = g_next_id++;
     j->next = g_jobs;
     g_jobs = j;
@@ -432,6 +477,7 @@ static JSValue js_take_result(JSContext *ctx, JSValueConst this_val, int argc, J
     if (id <= 0) return JS_NULL;
 
     pthread_mutex_lock(&g_mu);
+    prune_stale_jobs_locked(mono_now_ms());
     pp = &g_jobs;
     while (*pp && (*pp)->id != id) pp = &(*pp)->next;
     j = *pp;
@@ -470,6 +516,32 @@ static JSValue js_take_result(JSContext *ctx, JSValueConst this_val, int argc, J
 
     job_free(j);
     return obj;
+}
+
+static JSValue js_cancel(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+    int id = 0;
+    struct dy_job **pp;
+    (void)this_val;
+    if (argc < 1) return JS_NewBool(ctx, 0);
+    JS_ToInt32(ctx, &id, argv[0]);
+    if (id <= 0) return JS_NewBool(ctx, 0);
+    pthread_mutex_lock(&g_mu);
+    pp = &g_jobs;
+    while (*pp && (*pp)->id != id) pp = &(*pp)->next;
+    if (*pp) {
+        struct dy_job *j = *pp;
+        if (j->state == 1) {
+            *pp = j->next;
+            pthread_mutex_unlock(&g_mu);
+            job_free(j);
+            return JS_NewBool(ctx, 1);
+        }
+        j->cancelled = 1;
+        pthread_mutex_unlock(&g_mu);
+        return JS_NewBool(ctx, 1);
+    }
+    pthread_mutex_unlock(&g_mu);
+    return JS_NewBool(ctx, 0);
 }
 
 static JSValue js_cancel_all(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
@@ -555,7 +627,6 @@ static JSValue js_write_qr_png(JSContext *ctx, JSValueConst this_val, int argc, 
     unsigned char *bin = NULL;
     char tmpPath[96];
     char finalPath[96];
-    FILE *fp = NULL;
     JSValue res = JS_NewObject(ctx);
 
     (void)this_val;
@@ -581,7 +652,11 @@ static JSValue js_write_qr_png(JSContext *ctx, JSValueConst this_val, int argc, 
 
     bin = b64_decode(payload, payLen, &binLen);
     JS_FreeCString(ctx, b64);
-    if (!bin || binLen < 8 || binLen > 512 * 1024) {
+    static const unsigned char PNG_MAGIC[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+    int fd = -1;
+    size_t written = 0;
+
+    if (!bin || binLen < 8 || binLen > 512 * 1024 || memcmp(bin, PNG_MAGIC, 8) != 0) {
         free(bin);
         JS_FreeCString(ctx, name);
         JS_SetPropertyStr(ctx, res, "ok", JS_NewBool(ctx, 0));
@@ -593,15 +668,19 @@ static JSValue js_write_qr_png(JSContext *ctx, JSValueConst this_val, int argc, 
     snprintf(finalPath, sizeof(finalPath), "/tmp/%s", name);
     JS_FreeCString(ctx, name);
 
-    fp = fopen(tmpPath, "wb");
-    if (!fp) {
+    fd = open(tmpPath, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (fd < 0) {
         free(bin);
         JS_SetPropertyStr(ctx, res, "ok", JS_NewBool(ctx, 0));
-        JS_SetPropertyStr(ctx, res, "error", JS_NewString(ctx, "fopen failed"));
+        JS_SetPropertyStr(ctx, res, "error", JS_NewString(ctx, "open failed"));
         return res;
     }
-    size_t written = fwrite(bin, 1, binLen, fp);
-    fclose(fp);
+    while (written < binLen) {
+        ssize_t w = write(fd, bin + written, binLen - written);
+        if (w <= 0) break;
+        written += (size_t)w;
+    }
+    close(fd);
     free(bin);
     if (written != binLen || rename(tmpPath, finalPath) != 0) {
         unlink(tmpPath);
@@ -616,12 +695,9 @@ static JSValue js_write_qr_png(JSContext *ctx, JSValueConst this_val, int argc, 
     return res;
 }
 
-static JSValue js_cleanup_qr_files(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+static int cleanup_qr_files_internal(void) {
     DIR *d = opendir("/tmp");
     int removed = 0;
-    (void)this_val;
-    (void)argc;
-    (void)argv;
     if (d) {
         struct dirent *ent;
         while ((ent = readdir(d)) != NULL) {
@@ -633,7 +709,14 @@ static JSValue js_cleanup_qr_files(JSContext *ctx, JSValueConst this_val, int ar
         }
         closedir(d);
     }
-    return JS_NewInt32(ctx, removed);
+    return removed;
+}
+
+static JSValue js_cleanup_qr_files(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+    (void)this_val;
+    (void)argc;
+    (void)argv;
+    return JS_NewInt32(ctx, cleanup_qr_files_internal());
 }
 
 /* ---------------- 模块注册 ---------------- */
@@ -641,6 +724,7 @@ static int dyhttp_module_init(JSContext *ctx, JSModuleDef *m) {
     JSValue def = JS_NewObject(ctx);
     JS_SetPropertyStr(ctx, def, "startRequest", JS_NewCFunction(ctx, js_start_request, "startRequest", 6));
     JS_SetPropertyStr(ctx, def, "takeResult", JS_NewCFunction(ctx, js_take_result, "takeResult", 1));
+    JS_SetPropertyStr(ctx, def, "cancel", JS_NewCFunction(ctx, js_cancel, "cancel", 1));
     JS_SetPropertyStr(ctx, def, "cancelAll", JS_NewCFunction(ctx, js_cancel_all, "cancelAll", 0));
     JS_SetPropertyStr(ctx, def, "writeQrPng", JS_NewCFunction(ctx, js_write_qr_png, "writeQrPng", 2));
     JS_SetPropertyStr(ctx, def, "cleanupQrFiles", JS_NewCFunction(ctx, js_cleanup_qr_files, "cleanupQrFiles", 0));
@@ -648,6 +732,7 @@ static int dyhttp_module_init(JSContext *ctx, JSModuleDef *m) {
     JS_SetModuleExport(ctx, m, "default", def);
     JS_SetModuleExport(ctx, m, "startRequest", JS_NewCFunction(ctx, js_start_request, "startRequest", 6));
     JS_SetModuleExport(ctx, m, "takeResult", JS_NewCFunction(ctx, js_take_result, "takeResult", 1));
+    JS_SetModuleExport(ctx, m, "cancel", JS_NewCFunction(ctx, js_cancel, "cancel", 1));
     JS_SetModuleExport(ctx, m, "cancelAll", JS_NewCFunction(ctx, js_cancel_all, "cancelAll", 0));
     JS_SetModuleExport(ctx, m, "writeQrPng", JS_NewCFunction(ctx, js_write_qr_png, "writeQrPng", 2));
     JS_SetModuleExport(ctx, m, "cleanupQrFiles", JS_NewCFunction(ctx, js_cleanup_qr_files, "cleanupQrFiles", 0));
@@ -661,6 +746,7 @@ static JSModuleDef *dyhttp_module_load(JSContext *ctx, const char *moduleName) {
         JS_AddModuleExport(ctx, m, "default");
         JS_AddModuleExport(ctx, m, "startRequest");
         JS_AddModuleExport(ctx, m, "takeResult");
+        JS_AddModuleExport(ctx, m, "cancel");
         JS_AddModuleExport(ctx, m, "cancelAll");
         JS_AddModuleExport(ctx, m, "writeQrPng");
         JS_AddModuleExport(ctx, m, "cleanupQrFiles");
@@ -672,5 +758,6 @@ static JSModuleDef *dyhttp_module_load(JSContext *ctx, const char *moduleName) {
 extern void registerCModuleLoader(const char *moduleName, LoadCModuleFunction loader);
 
 JQUICK_EXPORT void custom_init_jsapis(void) {
+    cleanup_qr_files_internal();
     registerCModuleLoader("dyhttp", &dyhttp_module_load);
 }

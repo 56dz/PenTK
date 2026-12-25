@@ -588,62 +588,7 @@ static JSValue js_set_sound(JSContext *ctx, JSValueConst this_val, int argc, JSV
     return mk_ok(ctx);
 }
 
-/*
- * installAmr(path)：用系统 miniapp_cli 安装本地 .amr。
- *
- * 为什么绕到 native：设备上的 $falcon.jsapi 里**没有 pm 模块**
- * （`strings /usr/lib/libfalcon.so` 的模块名池只有 http/storage/modal/nvue/updater，
- * 虽然有 register_pm_jsapi 符号，但运行时取不到），所以 JS 侧调
- * pm.installPackage 一律拿到 undefined。
- *
- * 已验证可行的替代路径（真机实测 ret=0）：
- *   /bin/miniapp_cli install <amr>
- * 它会把包装到 a/b 槽位并返回 `{"appid": "...", "ret": 0}` —— 解析 ret 即可判定成败。
- *
- * 参数：filePath 必须是**已存在的本地绝对路径**（先做 access 检查，
- * 免得把「下载没成功」伪装成「安装失败」，两者的用户提示完全不同）。
- * 超时 60s：解包 + md5 校验 + 落盘，大包可能十几秒。
- */
-static JSValue js_install_amr(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
-    (void)this_val;
-    const char *path = arg_str(ctx, argc, argv, 0);
-    if (!path || !path[0]) {
-        if (path) JS_FreeCString(ctx, path);
-        return mk_fail(ctx, "BAD_ARGS", "filePath required");
-    }
-    if (access(path, R_OK) != 0) {
-        pb2_logf("install: file not readable: %s", path);
-        JS_FreeCString(ctx, path);
-        return mk_fail(ctx, "FILE_NOT_FOUND", "amr not found");
-    }
-
-    char *argv2[4];
-    char out[512];
-    const char *cli_bin = (access("/bin/miniapp_cli", X_OK) == 0) ? "/bin/miniapp_cli"
-                                                                 : "/usr/bin/miniapp_cli";
-    argv2[0] = (char *)cli_bin;
-    argv2[1] = (char *)"install";
-    argv2[2] = (char *)path;
-    argv2[3] = NULL;
-    out[0] = '\0';
-    int rc = pb2_run(argv2, out, (int)sizeof(out), 60000);
-    pb2_logf("install: miniapp_cli install %s rc=%d out=%s", path, rc, out);
-
-    /* 判据用输出里的 "ret": 0 —— miniapp_cli 即使失败也常常返回 rc=0，
-     * 只有 ret 字段才代表装包结果。 */
-    int ok = (strstr(out, "\"ret\": 0") != NULL) || (strstr(out, "\"ret\":0") != NULL);
-    JS_FreeCString(ctx, path);
-
-    JSValue res = JS_NewObject(ctx);
-    mk_bool(ctx, "ok", ok ? 1 : 0, res);
-    mk_int(ctx, "rc", rc, res);
-    mk_str(ctx, "out", out, res);
-    if (!ok) {
-        mk_str(ctx, "code", "INSTALL_FAILED", res);
-        mk_str(ctx, "error", "miniapp_cli install failed", res);
-    }
-    return res;
-}
+/* installAmr removed per least-privilege audit */
 
 /*
  * release()：让 worker 收尾，但**有上界**地等。
@@ -1079,80 +1024,7 @@ static JSValue js_log_tail(JSContext *ctx, JSValueConst this_val, int argc, JSVa
  *     布局变化请重新 open（或将来加 setRect）。
  *   - 新增 info 里的 gstVersion / registryReady / logOn / rssKb 便于诊断。
  */
-/* ==================== 目录读取（3.5.6 第二十二轮，当前 JS 未使用） ====================
- *
- * 平台没有给 JS 任何文件系统接口（$falcon.jsapi 里没有 file/list），所以这里
- * 补了一个通用的 listFiles。它最初是为「本地」栏（播放
- * /userdisk/Favourite:bili 下的视频）写的；**该功能已按用户反馈移除**
- * （2026-11-13），JS 侧不再调用，保留这个导出作为通用能力 —— 它不影响
- * 任何现有行为（不被调用就没有开销），将来要做文件浏览也不用再改 native。
- *
- * 为什么允许它同步执行（本文件其余接口都是非阻塞的）：
- *   · 目录条目数是个位到几十个（用户自己存的视频），opendir/stat 是纯内存
- *     级的元数据操作，实测单次 < 2ms；
- *   · 它不在播放路径上，只在用户点「本地」页签时调一次；
- *   · 走 worker 线程要新增命令类型 + 结果回传缓冲，收益远小于复杂度。
- * 为此加了两道闸：最多返回 PB2_MAX_LIST 条、只接受 / 开头且不含 .. 的目录。
- */
-static JSValue js_list_files(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
-    const char *dir;
-    DIR *d;
-    struct dirent *e;
-    JSValue res;
-    JSValue arr;
-    int n = 0;
-    (void)this_val;
-
-    dir = arg_str(ctx, argc, argv, 0);
-    if (!dir || !dir[0]) {
-        if (dir) JS_FreeCString(ctx, dir);
-        return mk_fail(ctx, "PLAYER_BAD_ARG", "listFiles(dir) 需要目录路径");
-    }
-    if (strlen(dir) > 512 || dir[0] != '/' || strstr(dir, "..")) {
-        JS_FreeCString(ctx, dir);
-        return mk_fail(ctx, "PLAYER_BAD_INPUT", "目录必须是绝对路径且不含 ..");
-    }
-    d = opendir(dir);
-    if (!d) {
-        res = mk_fail(ctx, "PLAYER_OPENDIR", "目录不存在或不可读");
-        JS_FreeCString(ctx, dir);
-        return res;
-    }
-    arr = JS_NewArray(ctx);
-    while ((e = readdir(d)) != NULL) {
-        char full[1024];
-        struct stat st;
-        JSValue o;
-        if (e->d_name[0] == '.') continue;
-        if (n >= PB2_MAX_LIST) break;
-        snprintf(full, sizeof(full), "%s/%s", dir, e->d_name);
-        if (stat(full, &st) != 0) continue;
-        /* 两种都收：普通文件 = 视频；目录 = B 站下载器常见的
-         * `<BV号>/video.mp4` 结构。JS 侧只对「名字含 BV 号的目录」再进一层
-         * （见 local_media.listLocalVideos），所以这里给个 dir 标记就够，
-         * 不在 C 里做递归。 */
-        if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode)) continue;
-        o = JS_NewObject(ctx);
-        mk_str(ctx, "name", e->d_name, o);
-        mk_str(ctx, "path", full, o);
-        if (S_ISDIR(st.st_mode)) {
-            mk_bool(ctx, "dir", 1, o);
-        } else {
-            mk_int(ctx, "size", (long long)st.st_size, o);
-        }
-        mk_int(ctx, "mtime", (long long)st.st_mtime, o);
-        JS_SetPropertyUint32(ctx, arr, (uint32_t)n, o);
-        n++;
-    }
-    closedir(d);
-    JS_FreeCString(ctx, dir);
-
-    res = JS_NewObject(ctx);
-    mk_bool(ctx, "ok", 1, res);
-    mk_int(ctx, "count", n, res);
-    JS_SetPropertyStr(ctx, res, "files", arr);
-    return res;
-}
+/* listFiles removed per least-privilege audit */
 
 /*
  * ============ 【3.5.14 弹幕】三个 JSAPI 导出 ============
@@ -1281,7 +1153,6 @@ static JSValue js_bt_status(JSContext *ctx, JSValueConst this_val, int argc, JSV
     X("setZoomView", js_set_zoom_view, 4) \
     X("zoomStat", js_zoom_stat, 0) \
     X("recover", js_recover, 0) \
-    X("installAmr", js_install_amr, 1) \
     X("release", js_release, 0) \
     X("info", js_info, 0) \
     X("setSound", js_set_sound, 1) \
@@ -1290,7 +1161,6 @@ static JSValue js_bt_status(JSContext *ctx, JSValueConst this_val, int argc, JSV
     X("dmFeed", js_dm_feed, 1) \
     X("dmMode", js_dm_mode, 2) \
     X("dmClear", js_dm_clear, 0) \
-    X("listFiles", js_list_files, 1) \
     X("btStatus", js_bt_status, 0)
 
 static int player2_module_init(JSContext *ctx, JSModuleDef *m) {

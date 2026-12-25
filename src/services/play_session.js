@@ -146,16 +146,15 @@ export async function openVideo(ctx, item, opts) {
 
   let openRes = null;
   let usedUrl = url;
-  // Try fallback CDN URLs if open fails immediately
-  for (let i = 0; i < fallbackUrls.length; i++) {
-    if (i > 0) {
-      openArgs.input = fallbackUrls[i];
-      usedUrl = fallbackUrls[i];
-      if (cancelled(ctx)) return { ok: false, stage: 'cancel', message: '已取消' };
-    }
+  // Try distinct fallback CDN URLs using modular indexing from startIdx
+  const maxAttempts = Math.min(fallbackUrls.length, 3);
+  for (let i = 0; i < maxAttempts; i++) {
+    const idx = (startIdx + i) % fallbackUrls.length;
+    openArgs.input = fallbackUrls[idx];
+    usedUrl = fallbackUrls[idx];
+    if (i > 0 && cancelled(ctx)) return { ok: false, stage: 'cancel', message: '已取消' };
     openRes = await ctx.player.openSession(openArgs);
     if (openRes && openRes.ok === true) break;
-    if (i >= 1) break; // avoid long loops on device
   }
 
   if (!openRes || openRes.ok !== true) {

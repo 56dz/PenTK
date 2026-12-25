@@ -29,18 +29,16 @@ void pb2_log_init(void) {
     if (g_fd >= 0) return;
 
     /*
-     * 【3.6.2】默认开启。
-     *
-     * 真机自检页只显示出「播放错误：」而错误文本是空的 —— 因为 native 的
-     * lastErrorMsg 只在部分路径被填充，而 /tmp/pb2.log 默认不写，等于没有
-     * 任何现场证据。诊断类小程序的日志成本可以忽略（每秒最多几十行，
-     * tmpfs 内存操作），所以改成默认开，除非显式 PENBILI_PB2_LOG=0。
+     * 【安全加固】发版包默认关闭日志，仅当显式设置 PENBILI_PB2_LOG=1
+     * 或存在调试开关文件 /tmp/pb2.enable 时写入，且权限收紧为 0600。
      */
     env = getenv("PENBILI_PB2_LOG");
     if (env && env[0]) {
         g_on = strcmp(env, "0") != 0;
-    } else {
+    } else if (access(PB2_LOG_SWITCH, F_OK) == 0) {
         g_on = 1;
+    } else {
+        g_on = 0;
     }
     if (!g_on) return;
 
@@ -49,7 +47,7 @@ void pb2_log_init(void) {
         struct stat st;
         if (stat(PB2_LOG_PATH, &st) == 0 && st.st_size > PB2_LOG_MAX_BYTES) truncate = 1;
     }
-    g_fd = open(PB2_LOG_PATH, O_WRONLY | O_CREAT | O_CLOEXEC | (truncate ? O_TRUNC : O_APPEND), 0644);
+    g_fd = open(PB2_LOG_PATH, O_WRONLY | O_CREAT | O_CLOEXEC | (truncate ? O_TRUNC : O_APPEND), 0600);
     if (g_fd < 0) {
         g_on = 0;
         return;

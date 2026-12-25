@@ -770,6 +770,98 @@ async function main() {
     }
   });
 
+  await test('security: isAllowedDouyinRedirect enforces https and allowlisted domains', async () => {
+    const { isAllowedDouyinRedirect } = await import('../src/services/douyin/client.js');
+    assert.equal(isAllowedDouyinRedirect('https://www.douyin.com/passport/callback'), true);
+    assert.equal(isAllowedDouyinRedirect('https://sso.douyin.com/check'), true);
+    assert.equal(isAllowedDouyinRedirect('https://api.snssdk.com/auth'), true);
+    assert.equal(isAllowedDouyinRedirect('http://www.douyin.com/insecure'), false);
+    assert.equal(isAllowedDouyinRedirect('https://evil.com/steal'), false);
+    assert.equal(isAllowedDouyinRedirect('https://douyin.com.evil.com/steal'), false);
+    assert.equal(isAllowedDouyinRedirect('https://evil.com@www.douyin.com/steal'), false);
+    assert.equal(isAllowedDouyinRedirect('https://evil.com\\@www.douyin.com/steal'), false);
+    assert.equal(isAllowedDouyinRedirect('javascript:alert(1)'), false);
+  });
+
+  await test('security: CookieJar enforces Domain, Path, Secure, and Max-Age=0 deletion', async () => {
+    const { CookieJar } = await import('../src/services/douyin/client.js');
+    const jar = new CookieJar();
+    jar.absorb({
+      setCookies: [
+        'sid=secret; Domain=.douyin.com; Path=/; Secure; Max-Age=3600',
+        'sub=onlyapi; Domain=api.douyin.com; Path=/aweme; Max-Age=3600',
+        'gone=bye; Domain=.douyin.com; Path=/; Max-Age=0'
+      ]
+    }, 'https://api.douyin.com/aweme/v1/');
+    assert.equal(jar.get('gone'), undefined);
+    assert.ok(jar.cookieHeaderFor('https://api.douyin.com/aweme/v1/feed').includes('sid=secret'));
+    assert.ok(jar.cookieHeaderFor('https://api.douyin.com/aweme/v1/feed').includes('sub=onlyapi'));
+    assert.equal(jar.cookieHeaderFor('https://www.douyin.com/').includes('sub=onlyapi'), false);
+    assert.equal(jar.cookieHeaderFor('http://www.douyin.com/').includes('sid=secret'), false);
+    assert.equal(jar.cookieHeaderFor('https://evil.com/'), '');
+    // Refresh without attrs clears stale meta (e.g. old domain/expiry)
+    jar.set('sub', 'newval');
+    assert.ok(jar.cookieHeaderFor('https://www.douyin.com/').includes('sub=newval'));
+    // Expired cookie pruned in toJSON()
+    jar.set('old', 'v', { expiresAt: Date.now() - 1000 });
+    assert.equal(jar.toJSON().old, undefined);
+  });
+
+  await test('security: native C has zero popen/system, zero TLS downgrade, and redacted MAC', () => {
+    const walkC = (dir) => {
+      const out = [];
+      for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, ent.name);
+        if (ent.isDirectory()) out.push(...walkC(p));
+        else if (ent.name.endsWith('.c') || ent.name.endsWith('.h')) out.push(p);
+      }
+      return out;
+    };
+    const cFiles = walkC(path.join(ROOT, 'native/csrc'));
+    for (const f of cFiles) {
+      const raw = fs.readFileSync(f, 'utf8');
+      const codeOnly = stripComments(raw);
+      assert.equal(/\bpopen\s*\(/.test(codeOnly), false, `popen found in ${f}`);
+      assert.equal(/\bsystem\s*\(/.test(codeOnly), false, `system found in ${f}`);
+      assert.equal(/B0:A3:F2:AD:7E:FA/i.test(raw), false, `hardcoded MAC found in ${f}`);
+      assert.equal(/Redmi Buds/i.test(raw), false, `personal BT name found in ${f}`);
+    }
+    const dyhttp = fs.readFileSync(path.join(ROOT, 'native/csrc/dyhttp.c'), 'utf8');
+    assert.equal(/CURLOPT_SSL_VERIFYPEER\s*,\s*0L/.test(dyhttp), false, 'TLS VERIFYPEER downgrade found');
+    assert.equal(/CURLOPT_SSL_VERIFYHOST\s*,\s*0L/.test(dyhttp), false, 'TLS VERIFYHOST downgrade found');
+    assert.equal(/CURLOPT_FOLLOWLOCATION\s*,\s*1L/.test(dyhttp), false, 'libcurl FOLLOWLOCATION must be disabled');
+  });
+
+  await test('play_session: fallback URL loop tries distinct modular indices', async () => {
+    const { openVideo } = await import('../src/services/play_session.js');
+    const tried = [];
+    const ctx = {
+      videoSettings: { quality: '720p' },
+      player: {
+        openSession: async (args) => {
+          tried.push(args.input);
+          return { ok: false, error: 'fail' };
+        }
+      }
+    };
+    const item = {
+      id: '123',
+      durationMs: 10000,
+      playUrls: [{
+        gear: '720p',
+        width: 1280,
+        height: 720,
+        urls: ['https://a.example/0.mp4', 'https://b.example/1.mp4', 'https://c.example/2.mp4']
+      }]
+    };
+    await openVideo(ctx, item, { urlIndex: 1 });
+    assert.deepEqual(tried, [
+      'https://b.example/1.mp4',
+      'https://c.example/2.mp4',
+      'https://a.example/0.mp4'
+    ]);
+  });
+
   console.log(`\nUnit tests complete: ${passed} passed, ${failed} failed.`);
   if (failed > 0) process.exit(1);
 }

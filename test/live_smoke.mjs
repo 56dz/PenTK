@@ -1,7 +1,7 @@
 // Live Douyin API smoke test running our exact QuickJS-compatible DouyinClient via Node fetch.
 import { DouyinClient } from '../src/services/douyin/client.js';
 import { setHttpTransport, parseRawHeaders } from '../src/services/douyin/http.js';
-import { normalizeAweme, normalizeLiveRoom, normalizeComment, pickVideoGear, pickLiveFlvUrl } from '../src/services/douyin/normalize.js';
+import { normalizeAweme, normalizeComment, normalizeHotWords, pickVideoGear } from '../src/services/douyin/normalize.js';
 
 setHttpTransport(async ({ method, url, headers, body, timeoutMs, binaryResp }) => {
   const ctrl = new AbortController();
@@ -10,6 +10,7 @@ setHttpTransport(async ({ method, url, headers, body, timeoutMs, binaryResp }) =
     const res = await fetch(url, {
       method,
       headers,
+      redirect: 'manual',
       body: ['GET', 'HEAD'].includes(method.toUpperCase()) ? undefined : body,
       signal: ctrl.signal
     });
@@ -56,16 +57,10 @@ async function main() {
   const cNorm = (cmt.comments || []).map(normalizeComment).filter(Boolean);
   console.log('   status_code:', cmt.status_code, 'comments:', cNorm.length, 'total:', cmt.total);
 
-  console.log('4) getLiveFeed...');
-  const live = await client.getLiveFeed({ count: 10 });
-  const rooms = (live.data || []).filter((x) => x && x.type === 1 && x.data).map(normalizeLiveRoom).filter(Boolean);
-  console.log('   status_code:', live.status_code, 'rooms:', rooms.length);
-  if (rooms.length > 0) {
-    const enter = await client.getLiveRoomEnter(rooms[0].webRid, { supportH265: '0' });
-    const roomObj = enter && enter.data && enter.data.data && enter.data.data[0];
-    const flvUrl = roomObj && roomObj.stream_url ? pickLiveFlvUrl(roomObj.stream_url.flv_pull_url, '720p') : '';
-    console.log('   live enter flv len:', flvUrl.length, 'contains h265:', /h265/i.test(flvUrl));
-  }
+  console.log('4) getHotSearch...');
+  const hot = await client.getHotSearch();
+  const hotList = normalizeHotWords(hot);
+  console.log('   hot words:', hotList.length);
 
   console.log('5) getQrCode...');
   const qr = await client.getQrCode();

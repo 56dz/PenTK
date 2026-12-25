@@ -385,7 +385,7 @@ typedef struct {
      * 滑杆）时，才把 Master 推给耳机；否则一律以 AVRCP 为准。
      */
     int master_last;
-    char bt_ctl_name[64];   /* 耳机的 mixer 控件名，形如 "Redmi Buds 6 - A2DP" */
+    char bt_ctl_name[64];   /* 耳机的 mixer 控件名，形如 "BT Headset - A2DP" */
     /* 蓝牙音画偏移补偿（ns，正值 = 视频提前），见 PB2_BT_VIDEO_TS_OFFSET_MS */
     long long bt_ts_offset_ns;
     GstBus *bus;
@@ -4747,7 +4747,7 @@ static void do_open(pb2_open_req_t *req) {
         g_w.bt_present = 1;
         g_w.bt_vol_applied = -1;
         /*
-         * 从 "bluealsa:DEV=B0:A3:F2:AD:7E:FA,PROFILE=a2dp" 里抠出 MAC，
+         * 从 "bluealsa:DEV=AA:BB:CC:DD:EE:FF,PROFILE=a2dp" 里抠出 MAC，
          * 再查别名拼 AVRCP 控件名（见 apply_bt_avrcp_volume 的注释）。
          * 查不到就留空 —— 那只是不同步耳机硬件音量，不影响出声。
          */

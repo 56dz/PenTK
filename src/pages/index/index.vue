@@ -1387,6 +1387,11 @@ export default {
     this._prevTab = 'search';
     this._spaceReturnMode = 'browse';
     this._searchGen = 0;
+    this._qrPollGen = 0;
+    this._authorReqGen = 0;
+    this._mineReqGen = 0;
+    this._isBackground = false;
+    this._openingPlay = false;
 
     registerAppLifecycle({
       onHide: () => this.onAppHide(),
@@ -1557,6 +1562,7 @@ export default {
 
     stopPlaybackForBrowse() {
       this.gen++;
+      this._openingPlay = false;
       this.stopPoll();
       this.clearBarTimer();
       this.clearTapTimer();
@@ -2162,6 +2168,7 @@ export default {
       this._noFrameAt = Date.now();
       this._stallAt = 0;
       this._lastFrames = -1;
+      this._openingPlay = true;
 
       await closeSession(this.makeCtx(myGen));
       if (this.gen !== myGen) return;
@@ -2174,6 +2181,7 @@ export default {
         startMs: Number(startMs) || 0
       });
       if (this.gen !== myGen) return;
+      this._openingPlay = false;
       if (!r.ok) {
         this.play = Object.assign({}, this.play, { state: 'error', note: r.message || '打开视频失败' });
         if (this.bootSplash) {
@@ -2244,7 +2252,9 @@ export default {
           return;
         }
 
-        if (!st.screenOff && this._noFrameAt > 0 && st.frames === 0 && Date.now() - this._noFrameAt > NO_FRAME_FAIL_MS) {
+        if (st.screenOff) {
+          if (st.frames === 0 && this._noFrameAt > 0) this._noFrameAt = Date.now();
+        } else if (this._noFrameAt > 0 && st.frames === 0 && Date.now() - this._noFrameAt > NO_FRAME_FAIL_MS) {
           this.stopPoll();
           this.play = Object.assign({}, this.play, { state: 'error', note: '起播超时（无画面）' });
           logWarn('[douyin] no-frame timeout');
@@ -2267,9 +2277,12 @@ export default {
         }
 
         const nextState = st.state === 'paused' ? 'paused' : (st.state === 'error' ? 'error' : this.play.state);
+        const nextPos = this._seeking
+          ? this.play.positionMs
+          : ((typeof st.positionMs === 'number' && isFinite(st.positionMs)) ? st.positionMs : this.play.positionMs);
         this.play = Object.assign({}, this.play, {
           state: st.state === 'playing' ? 'playing' : nextState,
-          positionMs: st.positionMs || this.play.positionMs,
+          positionMs: nextPos,
           frames: st.frames,
           note: ''
         });
@@ -2676,14 +2689,15 @@ export default {
       };
     },
 
-    async executeDigg(awemeId, next, verifyTicket) {
+    async executeDigg(awemeId, next, verifyTicket, targetItem) {
+      const itemRef = targetItem || (this.curItem && this.curItem.id === awemeId ? this.curItem : null);
+      const base = itemRef ? (Number(itemRef.diggCount) || 0) : 0;
       const r = await this.client.diggAweme(awemeId, {
         diggType: next,
         selfUid: this.selfUser.uid,
         verifyTicket: verifyTicket || ''
       });
       if (r && r.ok) {
-        const base = Number(this.curItem.diggCount) || 0;
         const cnt = Math.max(0, base + (next === 1 ? 1 : -1));
         this.syncItemState(awemeId, { liked: next === 1, diggCount: cnt, diggText: formatCount(cnt) });
         saveCookies(this.client.exportCookies());
@@ -2691,7 +2705,7 @@ export default {
         return true;
       }
       if (r && r.needMfa && r.verifyDecision && !verifyTicket) {
-        this.openActionMfa('安全验证（点赞）', r.verifyDecision, (ticket) => this.executeDigg(awemeId, next, ticket));
+        this.openActionMfa('安全验证（点赞）', r.verifyDecision, (ticket) => this.executeDigg(awemeId, next, ticket, itemRef));
         return false;
       }
       logWarn('[douyin] digg fail status=' + (r && r.status_code) + ' http=' + (r && r.httpStatus));
@@ -2705,23 +2719,25 @@ export default {
         return;
       }
       if (!this.curItem || !this.curItem.id) return;
-      const next = this.curItem.liked ? 0 : 1;
+      const targetItem = Object.assign({}, this.curItem);
+      const next = targetItem.liked ? 0 : 1;
       try {
-        await this.executeDigg(this.curItem.id, next, '');
+        await this.executeDigg(targetItem.id, next, '', targetItem);
       } catch (e) {
         logWarn('[douyin] digg err: ' + ((e && e.message) || e));
         this.showToast('点赞请求失败');
       }
     },
 
-    async executeCollect(awemeId, next, verifyTicket) {
+    async executeCollect(awemeId, next, verifyTicket, targetItem) {
+      const itemRef = targetItem || (this.curItem && this.curItem.id === awemeId ? this.curItem : null);
+      const base = itemRef ? (Number(itemRef.collectCount) || 0) : 0;
       const r = await this.client.collectAweme(awemeId, {
         action: next,
         selfUid: this.selfUser.uid,
         verifyTicket: verifyTicket || ''
       });
       if (r && r.ok) {
-        const base = Number(this.curItem.collectCount) || 0;
         const cnt = Math.max(0, base + (next === 1 ? 1 : -1));
         this.syncItemState(awemeId, { collected: next === 1, collectCount: cnt, collectText: formatCount(cnt) });
         saveCookies(this.client.exportCookies());
@@ -2729,7 +2745,7 @@ export default {
         return true;
       }
       if (r && r.needMfa && r.verifyDecision && !verifyTicket) {
-        this.openActionMfa('安全验证（收藏）', r.verifyDecision, (ticket) => this.executeCollect(awemeId, next, ticket));
+        this.openActionMfa('安全验证（收藏）', r.verifyDecision, (ticket) => this.executeCollect(awemeId, next, ticket, itemRef));
         return false;
       }
       logWarn('[douyin] collect fail status=' + (r && r.status_code) + ' http=' + (r && r.httpStatus));
@@ -2743,9 +2759,10 @@ export default {
         return;
       }
       if (!this.curItem || !this.curItem.id) return;
-      const next = this.curItem.collected ? 0 : 1;
+      const targetItem = Object.assign({}, this.curItem);
+      const next = targetItem.collected ? 0 : 1;
       try {
-        await this.executeCollect(this.curItem.id, next, '');
+        await this.executeCollect(targetItem.id, next, '', targetItem);
       } catch (e) {
         logWarn('[douyin] collect err: ' + ((e && e.message) || e));
         this.showToast('收藏请求失败');
@@ -2841,14 +2858,19 @@ export default {
     async refreshAuthorSpace() {
       const secUid = this.space.secUid;
       if (!secUid) return;
+      const reqGen = ++this._authorReqGen;
       this.space = Object.assign({}, this.space, { loading: true, statusText: '加载中…' });
       try {
         const pr = await this.client.getUserProfile(secUid);
+        if (this._authorReqGen !== reqGen) return;
         const u = pr && pr.user ? normalizeUser(pr.user) : emptyUser();
         this.space = Object.assign({}, this.space, { user: u });
-      } catch (e) { /* continue to posts */ }
+      } catch (e) {
+        if (this._authorReqGen !== reqGen) return;
+      }
       try {
         const res = await this.client.getUserPosts(secUid, { maxCursor: 0, count: 16 });
+        if (this._authorReqGen !== reqGen) return;
         const list = (res && Array.isArray(res.aweme_list)) ? res.aweme_list : [];
         const norm = [];
         for (let i = 0; i < list.length; i++) {
@@ -2864,6 +2886,7 @@ export default {
         });
         saveCookies(this.client.exportCookies());
       } catch (e) {
+        if (this._authorReqGen !== reqGen) return;
         const msg = (e && e.message) || '加载失败';
         logWarn('[douyin] author posts err: ' + msg);
         this.space = Object.assign({}, this.space, {
@@ -2875,9 +2898,12 @@ export default {
 
     async loadMoreAuthorPosts() {
       if (this.space.loading || !this.space.hasMore) return;
+      const reqGen = this._authorReqGen;
+      const secUid = this.space.secUid;
       this.space = Object.assign({}, this.space, { loading: true });
       try {
-        const res = await this.client.getUserPosts(this.space.secUid, { maxCursor: this.space.cursor, count: 16 });
+        const res = await this.client.getUserPosts(secUid, { maxCursor: this.space.cursor, count: 16 });
+        if (this._authorReqGen !== reqGen) return;
         const list = (res && Array.isArray(res.aweme_list)) ? res.aweme_list : [];
         const norm = [];
         for (let i = 0; i < list.length; i++) {
@@ -2891,6 +2917,7 @@ export default {
           loading: false
         });
       } catch (e) {
+        if (this._authorReqGen !== reqGen) return;
         this.space = Object.assign({}, this.space, { loading: false });
       }
     },
@@ -2954,6 +2981,8 @@ export default {
     },
 
     async refreshMineView() {
+      const reqGen = ++this._mineReqGen;
+      const targetSub = this.mineSub;
       this.mineEmptyText = '';
       if (!this.loggedIn) {
         this.mineVideoItems = [];
@@ -2964,6 +2993,7 @@ export default {
       if (!this.selfUser.secUid) {
         this.mineEmptyText = '加载中…';
         await this.refreshSelfProfile();
+        if (this._mineReqGen !== reqGen) return;
       }
       if (!this.selfUser.secUid) {
         this.mineVideoItems = [];
@@ -2973,31 +3003,37 @@ export default {
       }
       this.mineEmptyText = '加载中…';
       try {
-        if (this.mineSub === 'posts') {
+        if (targetSub === 'posts') {
           const r = await this.client.getUserPosts(this.selfUser.secUid, { maxCursor: 0, count: 16 });
+          if (this._mineReqGen !== reqGen) return;
           this.mineVideoItems = (r.aweme_list || []).map(normalizeAweme).filter(Boolean);
           this.mineEmptyText = this.mineVideoItems.length === 0 ? '暂无作品' : '';
           saveCookies(this.client.exportCookies());
-        } else if (this.mineSub === 'favorite') {
+        } else if (targetSub === 'favorite') {
           const r = await this.client.getUserFavorite(this.selfUser.secUid, { maxCursor: 0, count: 16 });
+          if (this._mineReqGen !== reqGen) return;
           this.mineVideoItems = (r.aweme_list || []).map(normalizeAweme).filter(Boolean);
           this.mineEmptyText = this.mineVideoItems.length === 0 ? '暂无喜欢内容或已设私密' : '';
           saveCookies(this.client.exportCookies());
-        } else if (this.mineSub === 'collect') {
+        } else if (targetSub === 'collect') {
           const r = await this.client.getCollectionList({ cursor: 0, count: 12 });
+          if (this._mineReqGen !== reqGen) return;
           this.mineVideoItems = (r.aweme_list || []).map(normalizeAweme).filter(Boolean);
           this.mineEmptyText = this.mineVideoItems.length === 0 ? '暂无收藏内容' : '';
           saveCookies(this.client.exportCookies());
-        } else if (this.mineSub === 'following') {
+        } else if (targetSub === 'following') {
           const r = await this.client.getFollowingList({ userId: this.selfUser.uid, secUserId: this.selfUser.secUid, count: 30 });
+          if (this._mineReqGen !== reqGen) return;
           this.mineUserItems = (r.followings || []).map(normalizeUser).filter(Boolean);
           this.mineEmptyText = this.mineUserItems.length === 0 ? '暂无关注' : '';
-        } else if (this.mineSub === 'follower') {
+        } else if (targetSub === 'follower') {
           const r = await this.client.getFollowerList({ userId: this.selfUser.uid, secUserId: this.selfUser.secUid, count: 30 });
+          if (this._mineReqGen !== reqGen) return;
           this.mineUserItems = (r.followers || []).map(normalizeUser).filter(Boolean);
           this.mineEmptyText = this.mineUserItems.length === 0 ? '暂无粉丝' : '';
         }
       } catch (e) {
+        if (this._mineReqGen !== reqGen) return;
         this.mineEmptyText = (e && e.message) || '加载失败';
       }
     },
@@ -3391,7 +3427,9 @@ export default {
             if (Array.isArray(nodes) && nodes[anchorPos]) {
               self._scrollToEl(nodes[anchorPos], { animated: false });
             }
-            setTimeout(function () {
+            if (self._msgReadyTimer) clearTimeout(self._msgReadyTimer);
+            self._msgReadyTimer = setTimeout(function () {
+              self._msgReadyTimer = 0;
               if (self._msgSelectGen === myGen) self._msgScrollReady = true;
             }, 350);
           });
@@ -3564,14 +3602,19 @@ export default {
 
     /* ---------------- QR LOGIN + SMS MFA ---------------- */
     stopQrPoll() {
+      this._qrPollGen++;
       if (this._qrTimer) {
-        clearInterval(this._qrTimer);
+        clearTimeout(this._qrTimer);
         this._qrTimer = 0;
       }
     },
 
     async onOpenLogin() {
+      this._actionResumeItem = null;
+      this._actionResumePos = 0;
       if (this.mode === 'play') {
+        this._actionResumeItem = (this.curItem && this.curItem.id) ? this.curItem : null;
+        this._actionResumePos = Number(this.play.positionMs) || 0;
         this.stopPlaybackForBrowse();
       }
       this.loginModal = {
@@ -3620,33 +3663,47 @@ export default {
 
     startQrPoll(token) {
       this.stopQrPoll();
-      this._qrTimer = setInterval(async () => {
-        if (!this.loginModal.visible || this.loginModal.step !== 'qr') {
-          this.stopQrPoll();
-          return;
-        }
-        try {
-          const r = await this.client.checkQrConnect(token, this.loginModal.verifyCtx);
-          if (r.state === 'scanned') {
-            this.loginModal = Object.assign({}, this.loginModal, { statusText: '已扫码，请在手机确认' });
-          } else if (r.state === 'expired') {
-            this.stopQrPoll();
-            this.loginModal = Object.assign({}, this.loginModal, { statusText: '二维码已过期，请刷新' });
-          } else if (r.state === 'verify') {
-            this.stopQrPoll();
-            this.loginModal = Object.assign({}, this.loginModal, {
-              step: 'mfa',
-              verifyCtx: r.verifyContext,
-              statusText: '需要短信二次验证，请点击发送验证码',
-              smsCode: '',
-              smsDisplay: '______'
-            });
-          } else if (r.state === 'confirmed') {
-            this.stopQrPoll();
-            await this.onLoginSuccess();
+      const myGen = this._qrPollGen;
+      const schedule = (delayMs) => {
+        if (this._qrPollGen !== myGen || !this.loginModal.visible || this.loginModal.step !== 'qr') return;
+        this._qrTimer = setTimeout(async () => {
+          this._qrTimer = 0;
+          if (this._qrPollGen !== myGen || !this.loginModal.visible || this.loginModal.step !== 'qr') return;
+          let nextDelay = 2200;
+          try {
+            const r = await this.client.checkQrConnect(token, this.loginModal.verifyCtx);
+            if (this._qrPollGen !== myGen || !this.loginModal.visible || this.loginModal.step !== 'qr') return;
+            if (r.state === 'throttled') {
+              nextDelay = 5000;
+              this.loginModal = Object.assign({}, this.loginModal, { statusText: '请求较频繁，稍后自动重试…' });
+            } else if (r.state === 'scanned') {
+              this.loginModal = Object.assign({}, this.loginModal, { statusText: '已扫码，请在手机确认' });
+            } else if (r.state === 'expired') {
+              this.stopQrPoll();
+              this.loginModal = Object.assign({}, this.loginModal, { statusText: '二维码已过期，请刷新' });
+              return;
+            } else if (r.state === 'verify') {
+              this.stopQrPoll();
+              this.loginModal = Object.assign({}, this.loginModal, {
+                step: 'mfa',
+                verifyCtx: r.verifyContext,
+                statusText: '需要短信二次验证，请点击发送验证码',
+                smsCode: '',
+                smsDisplay: '______'
+              });
+              return;
+            } else if (r.state === 'confirmed') {
+              this.stopQrPoll();
+              await this.onLoginSuccess();
+              return;
+            }
+          } catch (e) {
+            nextDelay = 3000;
           }
-        } catch (e) { /* retry next tick */ }
-      }, 2200);
+          schedule(nextDelay);
+        }, delayMs);
+      };
+      schedule(2200);
     },
 
     async onSendMfaSms() {
@@ -3768,6 +3825,11 @@ export default {
       await this.refreshSelfProfile();
       if (this.tab === 'search' && this.searchView === 'result' && this.searchActiveQuery) {
         this.executeSearch(true);
+      } else if (this.tab === 'feed') {
+        await this.loadFeed(true);
+        if (this.tab === 'feed' && this.feedItems.length > 0) {
+          this.startFeedPlayback(0);
+        }
       } else if (this.tab === 'follow') {
         this.selectTab('follow');
       } else if (this.tab === 'msg') {
@@ -3797,19 +3859,25 @@ export default {
     onCloseLogin() {
       this.stopQrPoll();
       cleanupQrFiles();
-      const wasAction = this.loginModal.mfaMode === 'action';
       const resumeItem = this._actionResumeItem;
       const resumePos = this._actionResumePos || 0;
       this._actionResumeItem = null;
       this._actionResumePos = 0;
       this.loginModal = Object.assign({}, this.loginModal, { visible: false, pendingAction: null });
-      if (wasAction && resumeItem && this.mode === 'play') {
+      if (resumeItem && this.mode === 'play') {
         const latest = (this.curItem && this.curItem.id === resumeItem.id) ? this.curItem : resumeItem;
         this.playItem(latest, resumePos);
       }
     },
 
-    async onLogout() {
+    clearAccountRuntimeState(opts) {
+      const o = opts || {};
+      this.stopQrPoll();
+      cancelAllDyHttp();
+      this._authorReqGen++;
+      this._mineReqGen++;
+      this._msgSelectGen++;
+      this._searchGen++;
       this.client.logout();
       this.loggedIn = false;
       this.selfUser = emptyUser();
@@ -3817,6 +3885,12 @@ export default {
       this.searchVideoItems = [];
       this.searchUserItems = [];
       this.followItems = [];
+      this.playlist = [];
+      this.playlistIdx = 0;
+      this.curItem = emptyItem();
+      this.comments = [];
+      this.relatedItems = [];
+      this.space = { secUid: '', uid: '', user: emptyUser(), posts: [], cursor: 0, hasMore: false, loading: false, statusText: '' };
       this.feedRefreshIdx = 1;
       this.followCursor = 0;
       this.followLevel = 1;
@@ -3837,6 +3911,14 @@ export default {
       this._imAwemeCache = {};
       this.mineVideoItems = [];
       this.mineUserItems = [];
+      if (o.clearSearchHistory) {
+        this.searchHistory = [];
+        saveSearchHistory([]);
+      }
+    },
+
+    async onLogout() {
+      this.clearAccountRuntimeState({ clearSearchHistory: true });
       await saveCookies({});
       this.showToast('已退出登录');
     },
@@ -3862,17 +3944,7 @@ export default {
     },
 
     async onResetGuestSession() {
-      this.client.logout();
-      this.loggedIn = false;
-      this.selfUser = emptyUser();
-      this.feedItems = [];
-      this.searchVideoItems = [];
-      this.searchUserItems = [];
-      this.followItems = [];
-      this.followCursor = 0;
-      this.followLevel = 1;
-      this.followHasMore = true;
-      this.followPlayIdx = 0;
+      this.clearAccountRuntimeState({ clearSearchHistory: false });
       await saveCookies({});
       await this.client.bootstrap();
       await saveCookies(this.client.exportCookies());
@@ -3890,7 +3962,9 @@ export default {
     },
 
     onAppHide() {
-      if (this._imBusy) return;
+      if (this._imBusy || this._isBackground) return;
+      this._isBackground = true;
+      this._openingPlay = false;
       logWarn('[douyin] onAppHide -> sync teardown');
       this.stopQrPoll();
       this.stopPoll();
@@ -3908,14 +3982,17 @@ export default {
     },
 
     onAppShow() {
+      if (!this._isBackground) return;
+      this._isBackground = false;
       logWarn('[douyin] onAppShow');
-      if (this.mode === 'play' && this.curItem && this.curItem.id && this.play && this.play.state === 'paused' && !this.play.session) {
+      if (this.mode === 'play' && this.curItem && this.curItem.id && this.play && this.play.state === 'paused' && !this.play.session && !this._openingPlay) {
         this.playItem(this.curItem, Number(this.play.positionMs) || 0);
       }
     },
 
     onUnload() {
       this.gen++;
+      this._openingPlay = false;
       this.stopQrPoll();
       this.stopPoll();
       this.clearBarTimer();
