@@ -800,6 +800,137 @@ export class DouyinClient {
     });
   }
 
+  /* ---------------- Search (Hot Board / Suggest / General / Video / User) ---------------- */
+  async getHotSearch(opts) {
+    const o = opts || {};
+    const params = this.commonParams({
+      detail_list: 1,
+      source: 6,
+      board_type: o.boardType !== undefined ? o.boardType : 0
+    }, { supportH265: '0' });
+    return this.getJson('/aweme/v1/web/hot/search/list/', params, {
+      host: 'www-hj.douyin.com',
+      referer: 'https://www.douyin.com/'
+    });
+  }
+
+  async getSuggestWords(opts) {
+    const o = opts || {};
+    const params = this.commonParams({
+      business_id: o.businessId || '30068',
+      count: o.count || 9,
+      penetrate_params: '{}'
+    }, { supportH265: '0' });
+    return this.getJson('/aweme/v1/web/api/suggest_words/', params, {
+      referer: 'https://www.douyin.com/'
+    });
+  }
+
+  async getSearchSug(keyword, opts) {
+    const o = opts || {};
+    const params = this.commonParams({
+      keyword: String(keyword || '').trim(),
+      source: o.source || 'aweme_video_web'
+    }, { supportH265: '0' });
+    return this.getJson('/aweme/v1/web/search/sug/', params, {
+      host: 'www-hj.douyin.com',
+      referer: 'https://www.douyin.com/'
+    });
+  }
+
+  async searchGeneral(keyword, opts) {
+    const o = opts || {};
+    const kw = String(keyword || '').trim();
+    const offset = Number(o.offset) || 0;
+    const sortType = String(o.sortType !== undefined ? o.sortType : '0');
+    const publishTime = String(o.publishTime !== undefined ? o.publishTime : '0');
+    const isFilter = (sortType !== '0' || publishTime !== '0') ? 1 : 0;
+    const extra = {
+      search_channel: 'aweme_general',
+      enable_history: 1,
+      keyword: kw,
+      search_source: o.searchSource || (offset > 0 || isFilter ? 'tab_search' : 'normal_search'),
+      query_correct_type: 1,
+      is_filter_search: isFilter,
+      from_group_id: '',
+      disable_rs: 0,
+      offset: offset,
+      count: o.count || 12,
+      need_filter_settings: offset === 0 ? 1 : 0,
+      list_type: 'multi',
+      pc_search_top_1_params: JSON.stringify({ enable_ai_search_top_1: 1 })
+    };
+    if (o.searchId) extra.search_id = String(o.searchId);
+    if (isFilter) {
+      extra.filter_selected = JSON.stringify({
+        sort_type: sortType,
+        publish_time: publishTime
+      });
+      extra.sort_type = sortType;
+      extra.publish_time = publishTime;
+    }
+    const params = this.commonParams(extra, { supportH265: '0' });
+    return this.getJson('/aweme/v1/web/general/search/single/', params, {
+      referer: 'https://www.douyin.com/search/' + encodeURIComponent(kw) + '?type=general'
+    });
+  }
+
+  async searchVideos(keyword, opts) {
+    const o = opts || {};
+    const kw = String(keyword || '').trim();
+    const offset = Number(o.offset) || 0;
+    const sortType = String(o.sortType !== undefined ? o.sortType : '0');
+    const publishTime = String(o.publishTime !== undefined ? o.publishTime : '0');
+    const isFilter = (sortType !== '0' || publishTime !== '0') ? 1 : 0;
+    const extra = {
+      search_channel: 'aweme_video_web',
+      enable_history: 1,
+      keyword: kw,
+      search_source: o.searchSource || (offset > 0 || isFilter ? 'tab_search' : 'switch_tab'),
+      query_correct_type: 1,
+      is_filter_search: isFilter,
+      from_group_id: '',
+      disable_rs: 0,
+      offset: offset,
+      count: o.count || 12,
+      need_filter_settings: offset === 0 ? 1 : 0,
+      list_type: 'multi',
+      sort_type: sortType,
+      publish_time: publishTime,
+      pc_search_top_1_params: JSON.stringify({ enable_ai_search_top_1: 1 })
+    };
+    if (o.searchId) extra.search_id = String(o.searchId);
+    const params = this.commonParams(extra, { supportH265: '0' });
+    return this.getJson('/aweme/v1/web/search/item/', params, {
+      referer: 'https://www.douyin.com/search/' + encodeURIComponent(kw) + '?type=video'
+    });
+  }
+
+  async searchUsers(keyword, opts) {
+    const o = opts || {};
+    const kw = String(keyword || '').trim();
+    const offset = Number(o.offset) || 0;
+    const extra = {
+      search_channel: 'aweme_user_web',
+      enable_history: 1,
+      keyword: kw,
+      search_source: o.searchSource || (offset > 0 ? 'tab_search' : 'switch_tab'),
+      query_correct_type: 1,
+      is_filter_search: 0,
+      from_group_id: '',
+      disable_rs: 0,
+      offset: offset,
+      count: o.count || 12,
+      need_filter_settings: offset === 0 ? 1 : 0,
+      pc_search_top_1_params: JSON.stringify({ enable_ai_search_top_1: 1 })
+    };
+    if (o.searchId) extra.search_id = String(o.searchId);
+    const params = this.commonParams(extra, { supportH265: '0' });
+    return this.getJson('/aweme/v1/web/discover/search/', params, {
+      referer: 'https://www.douyin.com/search/' + encodeURIComponent(kw) + '?type=user'
+    });
+  }
+
   async getAwemeDetail(awemeId) {
     const params = this.commonParams({ aweme_id: String(awemeId) }, { supportH265: '0' });
     return this.getJson('/aweme/v1/web/aweme/detail/', params, {

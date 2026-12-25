@@ -141,6 +141,7 @@ async function main() {
     assert.equal(p.panelXOffset, 107);
     const L = buildLayout(960, 266);
     assert.equal(L.play.left + L.play.mid + L.play.right, 960);
+    assert.equal(L.nav + L.search.leftW + L.search.rightW, 960);
     assert.equal(L.nav + L.douyin.wideLeftW + L.douyin.wideVideoW + L.douyin.wideRightW, 960);
     assert.equal(L.nav + L.douyin.drawerLeftW + L.douyin.drawerVideoW + L.douyin.drawerRightW + L.douyin.drawerW, 960);
     assert.equal(L.douyin.stageH, 266);
@@ -559,6 +560,135 @@ async function main() {
       assert.equal(hist.messages[0].indexInConversationStr, '1672502454170000');
       assert.equal(hist.nextIndex, '1672502454170000');
       assert.equal(hist.hasMore, true);
+    } finally {
+      setHttpTransport(null);
+    }
+  });
+
+  await test('DouyinClient search endpoints (hot/suggest/general/video/user) & normalizers', async () => {
+    const { DouyinClient } = await import('../src/services/douyin/client.js');
+    const { setHttpTransport } = await import('../src/services/douyin/http.js');
+    const {
+      normalizeHotWords,
+      normalizeSuggestWords,
+      normalizeSearchVideos,
+      normalizeSearchUsers
+    } = await import('../src/services/douyin/normalize.js');
+
+    const calls = [];
+    setHttpTransport(async (req) => {
+      calls.push(req);
+      if (req.url.includes('/aweme/v1/web/hot/search/list/')) {
+        return {
+          status: 200, headersMap: {}, setCookies: [], buf: null,
+          body: JSON.stringify({
+            status_code: 0,
+            data: {
+              word_list: [
+                { word: '人工智能新突破', hot_value: 12345678, label: 4 },
+                { word: '词典笔开发', hot_value: 560000, label: 3 },
+                { word: '开源硬件', hot_value: 80000, label: 1 }
+              ]
+            }
+          })
+        };
+      }
+      if (req.url.includes('/aweme/v1/web/api/suggest_words/')) {
+        return {
+          status: 200, headersMap: {}, setCookies: [], buf: null,
+          body: JSON.stringify({
+            errno: 0,
+            data: [{ words: [{ id: '1', word: 'AI芯片' }, { id: '2', word: 'Rust教程' }] }]
+          })
+        };
+      }
+      if (req.url.includes('/aweme/v1/web/general/search/single/')) {
+        return {
+          status: 200, headersMap: {}, setCookies: [], buf: null,
+          body: JSON.stringify({
+            status_code: 0,
+            cursor: 10,
+            has_more: 1,
+            log_pb: { impr_id: 'impr_gen_1' },
+            data: [{
+              type: 1,
+              aweme_info: {
+                aweme_id: '7800001',
+                desc: 'AI 芯片深度解析',
+                author: { nickname: '极客湾', uid: '301', sec_uid: 'sec301' },
+                statistics: { digg_count: 98000, comment_count: 1200, collect_count: 4500 },
+                video: {
+                  width: 1920, height: 1080, duration: 185000,
+                  cover: { url_list: ['https://p3.douyinpic.com/ai.jpeg'] },
+                  play_addr: { url_list: ['https://v11-weba.douyinvod.com/ai.mp4'] }
+                }
+              }
+            }]
+          })
+        };
+      }
+      if (req.url.includes('/aweme/v1/web/search/item/')) {
+        return {
+          status: 200, headersMap: {}, setCookies: [], buf: null,
+          body: JSON.stringify({ status_code: 2483, status_msg: '请先登录，再继续搜索吧' })
+        };
+      }
+      if (req.url.includes('/aweme/v1/web/discover/search/')) {
+        return {
+          status: 200, headersMap: {}, setCookies: [], buf: null,
+          body: JSON.stringify({
+            status_code: 0,
+            cursor: 10,
+            has_more: 1,
+            log_pb: { impr_id: 'impr_user_1' },
+            user_list: [{
+              user_info: {
+                uid: '301', sec_uid: 'sec301', nickname: '极客湾',
+                unique_id: 'geekerwan', custom_verify: '优质科技领域创作者',
+                signature: '专注硬件评测', follower_count: 3200000, total_favorited: 54000000,
+                follow_status: 0,
+                avatar_thumb: { url_list: ['https://p3.douyinpic.com/av.jpeg'] }
+              }
+            }]
+          })
+        };
+      }
+      return { status: 200, headersMap: {}, setCookies: [], body: '{}', buf: null };
+    });
+
+    try {
+      const c = new DouyinClient({ cookies: { sessionid: 'sid_test', ttwid: 'tt_test' } });
+      const hot = normalizeHotWords(await c.getHotSearch());
+      assert.equal(hot.length, 3);
+      assert.equal(hot[0].badge, '爆');
+      assert.equal(hot[0].rankCls, 'dy-hot-rank dy-hot-rank-1');
+      assert.equal(hot[1].badge, '热');
+      assert.equal(hot[2].badge, '新');
+
+      const sug = normalizeSuggestWords(await c.getSuggestWords());
+      assert.equal(sug.length, 2);
+      assert.equal(sug[0].word, 'AI芯片');
+
+      const gen = normalizeSearchVideos(await c.searchGeneral('人工智能', { offset: 0, sortType: '1', publishTime: '7' }));
+      assert.equal(gen.items.length, 1);
+      assert.equal(gen.items[0].id, '7800001');
+      assert.equal(gen.searchId, 'impr_gen_1');
+      assert.equal(gen.hasMore, true);
+      const genCall = calls.find((x) => x.url.includes('/aweme/v1/web/general/search/single/'));
+      assert.ok(genCall.url.includes('is_filter_search=1'), 'general filter flag set');
+      assert.ok(genCall.url.includes('filter_selected='), 'general filter_selected set');
+
+      const vid = normalizeSearchVideos(await c.searchVideos('人工智能', { sortType: '2', publishTime: '1' }));
+      assert.equal(vid.needLogin, true);
+      const vidCall = calls.find((x) => x.url.includes('/aweme/v1/web/search/item/'));
+      assert.ok(vidCall.url.includes('sort_type=2'), 'video sort_type passed');
+      assert.ok(vidCall.url.includes('publish_time=1'), 'video publish_time passed');
+
+      const usr = normalizeSearchUsers(await c.searchUsers('极客湾'));
+      assert.equal(usr.users.length, 1);
+      assert.equal(usr.users[0].sNick, '极客湾');
+      assert.equal(usr.users[0].verifyText, '优质科技领域创作者');
+      assert.ok(usr.users[0].statsText.includes('抖音号 geekerwan'));
     } finally {
       setHttpTransport(null);
     }

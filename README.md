@@ -10,14 +10,52 @@
 
 ## 核心特性
 
-- **启动直达刷视频（推荐 / 关注）**：打开应用直接进入推荐视频流并自动起播，支持上下滑动切换视频、双击暂停/播放；默认隐藏底部悬浮进度条，单击显示并在 5 秒无操作后自动隐藏。
+- **启动全屏开屏与直达刷视频（推荐 / 关注）**：冷启动全屏展示抖音图标、「抖音记录美好生活」与「正在加载视频」，首条推荐视频就绪后无缝进入刷视频剧场，支持上下滑动切换、双击暂停/播放；默认隐藏底部悬浮进度条，单击显示并在 5 秒无操作后自动隐藏。
 - **抖音网页版深色风格与过渡动画**：右侧悬浮互动栏（头像关注、点赞、评论、收藏、分享信息）、评论与楼中楼抽屉、作者主页均具备平滑过渡动画。
-- **精选探索与搜索**：多列自适应视频卡片网格，支持关键词搜索与点击播放。
+- **抖音搜索与热榜**：侧边栏集成独立搜索入口，搜索子菜单包含搜索历史、猜你想搜与实时抖音热榜；搜索结果页参考抖音网页版，支持「综合 / 视频 / 用户」多标签切换、排序与发布时间筛选、视频卡片网格点播以及用户关注与主页跳转。
 - **账号体系与互动**：支持抖音 App 扫码登录与二次短信验证（MFA），登录后自动同步个人推荐流，支持点赞、取消点赞、收藏与关注操作；「我的」页面默认展示个人作品。
 - **私信系统**：支持好友会话列表与昵称/头像解析、历史消息按时间顺序（旧在上、新在下）排布，进入默认定位至最新消息并支持上滑加载历史记录，支持转发视频卡片与表情包展示及发送文本消息。
 - **多机型自适应与原生硬解播放**：
   - `src/services/device_profile.js` 与 `src/services/layout.js` 自动识别 X6 Pro（`960×266`）、X7（`960×266`）与 X7 Pro（`936×280`）的视口和面板偏移。
   - 原生模块 `libjsapi_dyhttp.so`（基于 `libcurl` 的异步网络与 Cookie/二进制响应支持）和 `libjsapi_player2.so`（基于 GStreamer + Rockchip MPP 硬解 + DRM/KMS 硬件视频平面直出）。
+
+---
+
+## 真机截图（有道词典笔 X6 Pro，`960×266`）
+
+> 注：视频播放画面由 Rockchip DRM/KMS 硬件视频覆盖层（Overlay Plane）直出至屏幕，`miniapp_cli capture` 仅采集 UI 图层，因此下方剧场/评论截图中视频区域呈黑色镂空，真机实测为 30fps 硬件解码全屏视频流。
+
+### 全屏启动开屏
+
+![启动开屏](docs/screenshots/splash.png)
+
+### 推荐视频剧场与悬浮进度条（单击唤出，5 秒自动隐藏）
+
+![推荐视频剧场](docs/screenshots/theater.png)
+
+### 评论与相关推荐抽屉
+
+![评论抽屉](docs/screenshots/comments.png)
+
+### 作者主页与作品列表
+
+![作者主页](docs/screenshots/author.png)
+
+### 搜索子菜单（搜索历史 / 猜你想搜 / 抖音热榜）
+
+![搜索子菜单](docs/screenshots/search_home.png)
+
+### 搜索结果页（综合视频网格 / 筛选面板 / 用户搜索）
+
+![搜索结果综合](docs/screenshots/search_results.png)
+
+![搜索筛选面板](docs/screenshots/search_filter.png)
+
+![用户搜索结果](docs/screenshots/search_users.png)
+
+### 设置页（多机型自动识别）
+
+![设置页](docs/screenshots/settings.png)
 
 ---
 
@@ -29,7 +67,7 @@ PenTK/
 │   ├── app.js                  # 小程序入口与设备视口初始化
 │   ├── app.json                # Falcon 页面配置
 │   ├── base-page.js            # 页面基类与公共辅助
-│   ├── pages/index/            # 单页主视图（推荐 / 关注 / 精选 / 私信 / 我的 / 设置）
+│   ├── pages/index/            # 单页主视图（启动开屏 / 推荐 / 搜索 / 关注 / 私信 / 我的 / 设置）
 │   ├── services/
 │   │   ├── douyin/             # 抖音 Web API 客户端、签名（a_bogus / passport）、Protobuf 与数据规范化
 │   │   ├── device_profile.js   # X6 Pro / X7 / X7 Pro 运行时硬件探测
@@ -42,6 +80,7 @@ PenTK/
 │   └── styles/                 # LESS 样式（var.less / base.less）
 ├── native/                     # Native C JSAPI 源码（dyhttp / player2）与交叉编译脚本
 ├── libs/                       # 预编译 aarch64 动态库（多机型目录镜像）
+├── docs/screenshots/           # X6 Pro 真机界面截图
 ├── test/                       # Node 单元测试（test/run.js）与在线冒烟测试
 ├── tools/                      # 图标生成、ELF 校验与 ADB 部署脚本
 ├── app_icon_note.png           # 透明底无黑边音符桌面图标

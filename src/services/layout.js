@@ -65,6 +65,10 @@ export function buildLayout(width, height) {
   const msgListW = clamp(round(contentW * 0.30), 190, 280);
   const msgChatW = Math.max(240, contentW - msgListW);
 
+  // Search sub-menu 2-pane (History + Suggest on left, Hot Search board on right)
+  const searchLeftW = clamp(round(contentW * 0.46), 300, 440);
+  const searchRightW = Math.max(300, contentW - searchLeftW);
+
   // Horizontal profile page grid (full contentW below top profile banner)
   const mineCols = cols;
   const mineCardW = cardW;
@@ -91,6 +95,10 @@ export function buildLayout(width, height) {
     msg: {
       listW: msgListW,
       chatW: msgChatW
+    },
+    search: {
+      leftW: searchLeftW,
+      rightW: searchRightW
     },
     douyin: {
       barH: barH,
@@ -174,6 +182,8 @@ export function layoutStyles(L) {
     mineThumb: { width: px(L.mine.cardW), height: px(L.mine.thumbH) },
     msgList: { width: px(L.msg.listW), height: px(L.height) },
     msgChat: { width: px(L.msg.chatW), height: px(L.height) },
+    searchLeft: { width: px(L.search.leftW) },
+    searchRight: { width: px(L.search.rightW) },
     // Douyin Theater styles:
     // Left info (266px) & Right action stack (266px) stay fixed at full height (zero jump/ghosting).
     // Center video column holds <video> (266px or 224px) + translucent floating .dy-bar (42px) strictly over video!

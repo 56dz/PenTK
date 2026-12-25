@@ -45,6 +45,21 @@
     </div>
   </div>
 
+  <!-- Top-level Fullscreen Launch Splash (100vw x 100vh) -->
+  <div v-else-if="bootSplash" class="dy-splash-page">
+    <image class="dy-splash-logo" :src="icons.logo" resize="contain"></image>
+    <text class="dy-splash-slogan">抖音记录美好生活</text>
+    <text class="dy-splash-status">{{ bootSplashText }}</text>
+    <div v-if="bootSplashError" class="dy-splash-actions">
+      <div class="dy-btn dy-btn-first dy-btn-rose" @click="onRetryBoot">
+        <text class="dy-btn-text">重试</text>
+      </div>
+      <div class="dy-btn" @click="onSkipBootSplash">
+        <text class="dy-btn-text dy-btn-text-dim">进入应用</text>
+      </div>
+    </div>
+  </div>
+
   <!-- Main Douyin Web Application Shell -->
   <div v-else :class="rootPageClass">
 
@@ -323,62 +338,231 @@
       </div>
     </div>
 
-    <!-- ==================== BROWSE SHELL (精选 / 关注 / 私信 / 我的 / 设置) ==================== -->
+    <!-- ==================== BROWSE SHELL (搜索 / 关注 / 私信 / 我的 / 设置) ==================== -->
     <div v-if="mode === 'browse'" :key="'browse-' + tab" class="dy-content dy-tab-in" :style="L.content">
       <div v-if="toastText" class="dy-toast-bar">
         <text class="dy-toast-text">{{ toastText }}</text>
       </div>
 
-      <!-- TAB: DISCOVER (精选 4-Column Cover Wall) -->
-      <div v-if="tab === 'discover'" class="dy-grow dy-col">
-        <div class="dy-topbar">
-          <div class="dy-topbar-left">
-            <text class="dy-topbar-title">精选</text>
-            <text v-if="discoverStatusText" class="dy-topbar-sub">{{ discoverStatusText }}</text>
+      <!-- TAB: SEARCH (搜索子菜单 + 抖音网页版搜索结果页) -->
+      <div v-if="tab === 'search'" class="dy-grow dy-col">
+        <!-- Top Douyin Web Search Header -->
+        <div class="dy-search-header">
+          <div v-if="searchView === 'result'" class="dy-search-back" @click="onBackSearchHome">
+            <image class="dy-back-icon" :src="icons.back" resize="contain"></image>
+            <text class="dy-back-text">返回</text>
           </div>
-          <div class="dy-topbar-actions">
-            <div class="dy-btn" @click="loadDiscover(true)">
-              <image class="dy-btn-icon" :src="icons.refresh" resize="contain"></image>
-              <text class="dy-btn-text dy-btn-text-dim">换一批</text>
+          <div class="dy-search-box">
+            <div class="dy-search-input-hit" @click="onOpenSearchInput">
+              <image class="dy-search-icon" :src="icons.searchSm" resize="contain"></image>
+              <text :class="searchQuery ? 'dy-search-text' : 'dy-search-placeholder'">{{ searchInputText }}</text>
             </div>
-            <div v-if="!loggedIn" class="dy-btn dy-btn-rose" @click="onOpenLogin">
-              <text class="dy-btn-text">登录</text>
+            <div v-if="searchQuery" class="dy-search-clear" @click="onClearSearchInput">
+              <image class="dy-search-clear-icon" :src="icons.close" resize="contain"></image>
             </div>
+          </div>
+          <div class="dy-btn dy-btn-rose" @click="onSubmitSearch">
+            <text class="dy-btn-text">搜索</text>
           </div>
         </div>
 
-        <div v-if="discoverLoading && discoverItems.length === 0" class="dy-state-box">
-          <text class="dy-state-text">正在加载精选视频…</text>
-        </div>
-        <div v-if="!discoverLoading && discoverError && discoverItems.length === 0" class="dy-state-box">
-          <text class="dy-state-text">{{ discoverError }}</text>
-          <div class="dy-btn dy-btn-first dy-btn-rose" style="margin-top: 2.2556vh;" @click="loadDiscover(true)"><text class="dy-btn-text">重试</text></div>
-        </div>
-
-        <scroller v-if="discoverItems.length > 0" class="dy-scroll">
-          <div class="dy-grid" :style="L.contentInner">
-            <div v-for="(item, idx) in discoverItems" :key="item.id" class="dy-card" :style="L.card" @click="onPlayDiscoverItem(idx)">
-              <div class="dy-thumb-box" :style="L.thumb">
-                <image class="dy-thumb" :style="L.thumb" :src="item.cover" resize="cover"></image>
+        <!-- SUB-MENU LANDING: History + Suggest Words (left) | Douyin Hot Board (right) -->
+        <div v-if="searchView === 'home'" class="dy-search-home-body">
+          <div class="dy-search-home-left" :style="L.searchLeft">
+            <scroller class="dy-grow">
+              <div v-if="searchHistory.length > 0">
+                <div class="dy-sec-head">
+                  <div class="dy-sec-title-row">
+                    <div class="dy-sec-dot"></div>
+                    <text class="dy-sec-title">搜索历史</text>
+                  </div>
+                  <div class="dy-sec-act" @click="onClearSearchHistory">
+                    <text class="dy-sec-act-text">清空</text>
+                  </div>
+                </div>
+                <div class="dy-chip-wrap">
+                  <div v-for="hw in searchHistory" :key="hw" class="dy-chip" @click="onQuickSearch(hw)">
+                    <text class="dy-chip-text">{{ hw }}</text>
+                  </div>
+                </div>
               </div>
-              <div class="dy-card-body">
-                <div class="dy-card-title-box"><text class="dy-card-title">{{ item.sTitle }}</text></div>
-                <div class="dy-card-meta">
-                  <div class="dy-card-author-box"><text class="dy-card-author">{{ item.sAuthor }}</text></div>
-                  <div class="dy-card-stat-row">
-                    <image class="dy-stat-icon" :src="icons.heart" resize="contain"></image>
-                    <text class="dy-card-stat">{{ item.diggText }}</text>
+
+              <div :class="searchHistory.length > 0 ? 'dy-sec-head dy-sec-head-gap' : 'dy-sec-head'">
+                <div class="dy-sec-title-row">
+                  <div class="dy-sec-dot"></div>
+                  <text class="dy-sec-title">猜你想搜</text>
+                </div>
+                <div class="dy-sec-act" @click="loadSuggestWords">
+                  <text class="dy-sec-act-text">换一换</text>
+                </div>
+              </div>
+              <div v-if="searchSuggestWords.length > 0" class="dy-chip-wrap">
+                <div v-for="sw in searchSuggestWords" :key="sw.id" class="dy-chip" @click="onQuickSearch(sw.word)">
+                  <text class="dy-chip-text">{{ sw.sWord }}</text>
+                </div>
+              </div>
+              <div v-if="searchSuggestWords.length === 0" style="padding-top: 2.2556vh;">
+                <text class="dy-state-sub">{{ searchHomeLoading ? '正在加载推荐词…' : '点击上方搜索框输入关键词' }}</text>
+              </div>
+            </scroller>
+          </div>
+
+          <div class="dy-search-home-right" :style="L.searchRight">
+            <div class="dy-sec-head">
+              <div class="dy-sec-title-row">
+                <div class="dy-sec-dot"></div>
+                <text class="dy-sec-title">抖音热榜</text>
+              </div>
+              <div class="dy-sec-act" @click="loadHotWords(true)">
+                <text class="dy-sec-act-text">刷新</text>
+              </div>
+            </div>
+            <scroller class="dy-grow">
+              <div v-for="h in searchHotWords" :key="h.rank" class="dy-hot-row" @click="onQuickSearch(h.word)">
+                <div class="dy-hot-left">
+                  <text :class="h.rankCls">{{ h.rankText }}</text>
+                  <text class="dy-hot-word">{{ h.sWord }}</text>
+                  <div v-if="h.badge" :class="h.badgeCls">
+                    <text class="dy-hot-tag-text">{{ h.badge }}</text>
+                  </div>
+                </div>
+                <text v-if="h.hotText" class="dy-hot-val">{{ h.hotText }}</text>
+              </div>
+              <div v-if="searchHotWords.length === 0" style="padding-top: 6vh; align-items: center;">
+                <text class="dy-state-sub">{{ searchHomeLoading ? '正在加载抖音热榜…' : '暂无热榜数据' }}</text>
+              </div>
+            </scroller>
+          </div>
+        </div>
+
+        <!-- DOUYIN WEB SEARCH RESULTS VIEW -->
+        <div v-if="searchView === 'result'" class="dy-grow dy-col">
+          <div class="dy-search-subbar">
+            <div class="dy-search-tabs">
+              <div
+                v-for="st in searchSubTabs"
+                :key="st.id"
+                :class="searchSub === st.id ? 'dy-subtab dy-subtab-on' : 'dy-subtab'"
+                @click="selectSearchSub(st.id)"
+              >
+                <text :class="searchSub === st.id ? 'dy-subtab-text dy-subtab-text-on' : 'dy-subtab-text'">{{ st.label }}</text>
+              </div>
+            </div>
+            <div class="dy-search-subright">
+              <text v-if="searchStatusText" class="dy-search-count">{{ searchStatusText }}</text>
+              <div
+                v-if="searchSub !== 'user'"
+                :class="(searchFilterOpen || searchFilterActive) ? 'dy-filter-btn dy-filter-btn-on' : 'dy-filter-btn'"
+                @click="searchFilterOpen = !searchFilterOpen"
+              >
+                <text :class="(searchFilterOpen || searchFilterActive) ? 'dy-filter-btn-text dy-filter-btn-text-on' : 'dy-filter-btn-text'">{{ searchFilterBtnLabel }}</text>
+              </div>
+            </div>
+          </div>
+
+          <!-- Douyin Web Filter Bar (Sort + Publish Time) -->
+          <div v-if="searchFilterOpen && searchSub !== 'user'" class="dy-filter-panel">
+            <div class="dy-filter-row">
+              <text class="dy-filter-lbl">排序</text>
+              <div
+                v-for="opt in searchSortOpts"
+                :key="opt.id"
+                :class="searchSortType === opt.id ? 'dy-filter-pill dy-filter-pill-on' : 'dy-filter-pill'"
+                @click="onSelectSearchSort(opt.id)"
+              >
+                <text :class="searchSortType === opt.id ? 'dy-filter-pill-text dy-filter-pill-text-on' : 'dy-filter-pill-text'">{{ opt.label }}</text>
+              </div>
+            </div>
+            <div class="dy-filter-row dy-filter-row-last">
+              <text class="dy-filter-lbl">时间</text>
+              <div
+                v-for="opt in searchTimeOpts"
+                :key="opt.id"
+                :class="searchPublishTime === opt.id ? 'dy-filter-pill dy-filter-pill-on' : 'dy-filter-pill'"
+                @click="onSelectSearchTime(opt.id)"
+              >
+                <text :class="searchPublishTime === opt.id ? 'dy-filter-pill-text dy-filter-pill-text-on' : 'dy-filter-pill-text'">{{ opt.label }}</text>
+              </div>
+            </div>
+          </div>
+
+          <!-- Login Required Prompt -->
+          <div v-if="searchNeedLogin" class="dy-state-box">
+            <text class="dy-state-text">请先登录后继续搜索</text>
+            <text class="dy-state-sub">抖音网页版搜索接口需要账号登录态</text>
+            <div class="dy-btn dy-btn-first dy-btn-rose" style="margin-top: 3.0075vh;" @click="onOpenLogin">
+              <text class="dy-btn-text">扫码登录</text>
+            </div>
+          </div>
+
+          <!-- Loading / Error / Empty States -->
+          <div v-if="!searchNeedLogin && searchLoading && searchResultEmpty" class="dy-state-box">
+            <text class="dy-state-text">{{ searchLoadingText }}</text>
+          </div>
+          <div v-if="!searchNeedLogin && !searchLoading && searchError && searchResultEmpty" class="dy-state-box">
+            <text class="dy-state-text">{{ searchError }}</text>
+            <div class="dy-btn dy-btn-first dy-btn-rose" style="margin-top: 2.2556vh;" @click="executeSearch(true)">
+              <text class="dy-btn-text">重试</text>
+            </div>
+          </div>
+          <div v-if="!searchNeedLogin && !searchLoading && !searchError && searchResultEmpty" class="dy-state-box">
+            <text class="dy-state-text">未找到相关结果</text>
+            <text class="dy-state-sub">可尝试更换关键词或切换筛选条件</text>
+          </div>
+
+          <!-- General / Video Multi-Column Grid (Douyin Web Style) -->
+          <scroller v-if="!searchNeedLogin && searchSub !== 'user' && searchVideoItems.length > 0" class="dy-scroll">
+            <div class="dy-grid" :style="L.contentInner">
+              <div v-for="(item, idx) in searchVideoItems" :key="item.id" class="dy-card" :style="L.card" @click="onPlaySearchVideo(idx)">
+                <div class="dy-thumb-box" :style="L.thumb">
+                  <image class="dy-thumb" :style="L.thumb" :src="item.cover" resize="cover"></image>
+                </div>
+                <div class="dy-card-body">
+                  <div class="dy-card-title-box"><text class="dy-card-title">{{ item.sTitle }}</text></div>
+                  <div class="dy-card-meta">
+                    <div class="dy-card-author-box"><text class="dy-card-author">{{ item.sAuthor }}</text></div>
+                    <div class="dy-card-stat-row">
+                      <image class="dy-stat-icon" :src="icons.heart" resize="contain"></image>
+                      <text class="dy-card-stat">{{ item.diggText }}</text>
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
-          </div>
-          <div class="dy-more-row">
-            <div class="dy-more-btn" @click="loadDiscover(false)">
-              <text class="dy-more-text">{{ discoverLoading ? '加载中…' : '加载更多' }}</text>
+            <div v-if="searchHasMore" class="dy-more-row">
+              <div class="dy-more-btn" @click="executeSearch(false)">
+                <text class="dy-more-text">{{ searchLoading ? '加载中…' : '加载更多' }}</text>
+              </div>
             </div>
-          </div>
-        </scroller>
+          </scroller>
+
+          <!-- User Search Single-Column List (Douyin Web Style) -->
+          <scroller v-if="!searchNeedLogin && searchSub === 'user' && searchUserItems.length > 0" class="dy-scroll">
+            <div v-for="u in searchUserItems" :key="u.secUid || u.uid" class="dy-su-row">
+              <div class="dy-su-left" @click="onOpenSearchUserSpace(u)">
+                <image class="dy-su-avatar" :src="u.avatar || icons.logo" resize="cover"></image>
+                <div class="dy-su-info">
+                  <div class="dy-su-top">
+                    <text class="dy-su-nick">{{ u.sNick }}</text>
+                    <div v-if="u.verifyText" class="dy-su-verify">
+                      <text class="dy-su-verify-text">{{ u.verifyText }}</text>
+                    </div>
+                  </div>
+                  <text class="dy-su-stats">{{ u.statsText }}</text>
+                  <text class="dy-su-sig">{{ u.signature }}</text>
+                </div>
+              </div>
+              <div :class="u.followed ? 'dy-btn' : 'dy-btn dy-btn-rose'" @click="onToggleFollowSearchUser(u)">
+                <text :class="u.followed ? 'dy-btn-text dy-btn-text-dim' : 'dy-btn-text'">{{ u.followed ? '已关注' : '+ 关注' }}</text>
+              </div>
+            </div>
+            <div v-if="searchHasMore" class="dy-more-row">
+              <div class="dy-more-btn" @click="executeSearch(false)">
+                <text class="dy-more-text">{{ searchLoading ? '加载中…' : '加载更多' }}</text>
+              </div>
+            </div>
+          </scroller>
+        </div>
       </div>
 
       <!-- TAB: FOLLOW (关注: unauthenticated prompt or empty state fallback) -->
@@ -601,14 +785,14 @@
         <div class="dy-topbar">
           <div class="dy-topbar-left">
             <text class="dy-topbar-title">设置</text>
-            <text class="dy-topbar-sub">抖音网页版 · 有道 X6 Pro v1.0.0</text>
+            <text class="dy-topbar-sub">{{ settingSubtitle }}</text>
           </div>
         </div>
         <scroller class="dy-scroll">
           <div class="dy-set-item" @click="onCycleQuality">
             <div class="dy-set-left">
               <text class="dy-set-title">视频清晰度偏好</text>
-              <text class="dy-set-desc">优先匹配 H.264 硬解档位（推荐、关注与精选同步生效）</text>
+              <text class="dy-set-desc">优先匹配 H.264 硬解档位（推荐、搜索与关注同步生效）</text>
             </div>
             <div class="dy-set-val"><text class="dy-set-val-text">{{ settings.quality }}</text></div>
           </div>
@@ -727,6 +911,10 @@ import {
   resolveImPeer,
   normalizeImMessage,
   applyImAwemeDetail,
+  normalizeHotWords,
+  normalizeSuggestWords,
+  normalizeSearchVideos,
+  normalizeSearchUsers,
   clipText
 } from '../../services/douyin/normalize.js';
 import { writeQrPngFile, cleanupQrFiles, cancelAllDyHttp } from '../../services/douyin/http.js';
@@ -745,6 +933,8 @@ import {
 import {
   loadCookies,
   saveCookies,
+  loadSearchHistory,
+  saveSearchHistory,
   logWarn
 } from '../../services/storage.js';
 import {
@@ -760,8 +950,9 @@ import { registerAppLifecycle, unregisterAppLifecycle } from '../../services/app
 import iconLogo from '../../assets/icons/logo.png';
 import iconFeed from '../../assets/icons/tab_feed.png';
 import iconFeedOn from '../../assets/icons/tab_feed_on.png';
-import iconDiscover from '../../assets/icons/tab_discover.png';
-import iconDiscoverOn from '../../assets/icons/tab_discover_on.png';
+import iconSearch from '../../assets/icons/tab_search.png';
+import iconSearchOn from '../../assets/icons/tab_search_on.png';
+import iconSearchSm from '../../assets/icons/search_sm.png';
 import iconFollowTab from '../../assets/icons/tab_follow.png';
 import iconFollowTabOn from '../../assets/icons/tab_follow_on.png';
 import iconMsg from '../../assets/icons/tab_msg.png';
@@ -859,8 +1050,13 @@ export default {
     const profile = buildProfile({ env: readFalconEnv() });
     return {
       L: layoutStyles(profile.layout),
+      deviceModelLabel: profile.hwModel || 'X6 Pro',
+      bootSplash: true,
+      bootSplashText: '正在加载视频',
+      bootSplashError: false,
       icons: {
         logo: iconLogo,
+        searchSm: iconSearchSm,
         back: iconBack,
         close: iconClose,
         play: iconPlay,
@@ -879,7 +1075,7 @@ export default {
       },
       navTabs: [
         { id: 'feed', label: '推荐', icon: iconFeed, iconOn: iconFeedOn },
-        { id: 'discover', label: '精选', icon: iconDiscover, iconOn: iconDiscoverOn },
+        { id: 'search', label: '搜索', icon: iconSearch, iconOn: iconSearchOn },
         { id: 'follow', label: '关注', icon: iconFollowTab, iconOn: iconFollowTabOn },
         { id: 'msg', label: '私信', icon: iconMsg, iconOn: iconMsgOn },
         { id: 'mine', label: '我的', icon: iconMine, iconOn: iconMineOn, last: false },
@@ -925,12 +1121,43 @@ export default {
       feedStatusText: '',
       feedPlayIdx: 0,
 
-      // Discover (精选: /aweme/v2/web/module/feed/ use_lite_type=0)
-      discoverItems: [],
-      discoverLoading: false,
-      discoverError: '',
-      discoverRefreshIdx: 1,
-      discoverStatusText: '',
+      // Search (搜索子菜单 + 抖音网页版搜索结果)
+      searchView: 'home',
+      searchQuery: '',
+      searchActiveQuery: '',
+      searchSub: 'general',
+      searchSubTabs: [
+        { id: 'general', label: '综合' },
+        { id: 'video', label: '视频' },
+        { id: 'user', label: '用户' }
+      ],
+      searchSortOpts: [
+        { id: '0', label: '综合排序' },
+        { id: '1', label: '最多点赞' },
+        { id: '2', label: '最新发布' }
+      ],
+      searchTimeOpts: [
+        { id: '0', label: '不限' },
+        { id: '1', label: '一天内' },
+        { id: '7', label: '一周内' },
+        { id: '180', label: '半年内' }
+      ],
+      searchSortType: '0',
+      searchPublishTime: '0',
+      searchFilterOpen: false,
+      searchHistory: [],
+      searchHotWords: [],
+      searchSuggestWords: [],
+      searchHomeLoading: false,
+      searchVideoItems: [],
+      searchUserItems: [],
+      searchLoading: false,
+      searchError: '',
+      searchNeedLogin: false,
+      searchCursor: 0,
+      searchHasMore: false,
+      searchId: '',
+      searchStatusText: '',
 
       // Follow (关注: /aweme/v1/web/follow/feed/)
       followItems: [],
@@ -1010,7 +1237,7 @@ export default {
       return this.drawerOpen && !this.immersive;
     },
     holeVisible() {
-      return this.mode === 'play' && (this.play.state === 'playing' || this.play.state === 'paused' || this.play.state === 'ended');
+      return !this.bootSplash && this.mode === 'play' && (this.play.state === 'playing' || this.play.state === 'paused' || this.play.state === 'ended');
     },
     showFloatingBar() {
       return this.barVisible && (this.play.state === 'playing' || this.play.state === 'paused' || this.play.state === 'ended');
@@ -1104,6 +1331,32 @@ export default {
     },
     msgDraftDisplay() {
       return this.msgDraft ? clipText(this.msgDraft, 22) : '点击输入私信内容…';
+    },
+    settingSubtitle() {
+      return '抖音网页版 · 有道 ' + (this.deviceModelLabel || 'X6 Pro') + ' v1.0.0';
+    },
+    searchInputText() {
+      return this.searchQuery ? clipText(this.searchQuery, 28) : '搜索视频、用户或感兴趣的内容';
+    },
+    searchFilterActive() {
+      return this.searchSortType !== '0' || this.searchPublishTime !== '0';
+    },
+    searchFilterBtnLabel() {
+      const parts = [];
+      if (this.searchSortType === '1') parts.push('最多点赞');
+      else if (this.searchSortType === '2') parts.push('最新发布');
+      if (this.searchPublishTime === '1') parts.push('一天内');
+      else if (this.searchPublishTime === '7') parts.push('一周内');
+      else if (this.searchPublishTime === '180') parts.push('半年内');
+      return parts.length > 0 ? ('筛选 · ' + parts.join('/')) : '筛选';
+    },
+    searchResultEmpty() {
+      return this.searchSub === 'user'
+        ? this.searchUserItems.length === 0
+        : this.searchVideoItems.length === 0;
+    },
+    searchLoadingText() {
+      return this.searchActiveQuery ? ('正在搜索「' + clipText(this.searchActiveQuery, 12) + '」…') : '正在搜索…';
     }
   },
 
@@ -1131,8 +1384,9 @@ export default {
     this._spaceCloseTimer = 0;
     this._imBusy = false;
     this._prevMode = 'browse';
-    this._prevTab = 'discover';
+    this._prevTab = 'search';
     this._spaceReturnMode = 'browse';
+    this._searchGen = 0;
 
     registerAppLifecycle({
       onHide: () => this.onAppHide(),
@@ -1227,13 +1481,18 @@ export default {
     },
 
     async initApp() {
-      logWarn('[douyin] initApp start (direct feed)');
+      logWarn('[douyin] initApp start (direct feed + fullscreen splash)');
+      this.bootSplash = true;
+      this.bootSplashError = false;
+      this.bootSplashText = '正在加载视频';
       try {
         const profile = await ensureProfile();
         this.L = layoutStyles(profile.layout);
+        if (profile && profile.hwModel) this.deviceModelLabel = profile.hwModel;
       } catch (e) { /* keep boot layout */ }
 
       this.settings = await loadVideoSettings();
+      this.searchHistory = await loadSearchHistory();
       const savedCookies = await loadCookies();
       if (savedCookies && Object.keys(savedCookies).length > 0) {
         this.client.loadCookies(savedCookies);
@@ -1253,18 +1512,47 @@ export default {
         await this.refreshSelfProfile();
       }
 
-      this.play = Object.assign({}, this.play, { state: 'loading', note: '正在获取推荐视频…' });
+      this.play = Object.assign({}, this.play, { state: 'loading', note: '正在加载视频' });
       await this.loadFeed(true);
       if (this.tab === 'feed' && this.mode === 'play') {
         if (this.feedItems.length > 0) {
           this.startFeedPlayback(0);
         } else {
+          const errMsg = this.feedError || '视频加载失败，请重试';
           this.play = Object.assign({}, this.play, {
             state: 'error',
-            note: this.feedError || '推荐流为空，请点击重试'
+            note: errMsg
           });
+          if (this.bootSplash) {
+            this.bootSplashError = true;
+            this.bootSplashText = errMsg;
+          }
         }
       }
+    },
+
+    async onRetryBoot() {
+      this.bootSplash = true;
+      this.bootSplashError = false;
+      this.bootSplashText = '正在加载视频';
+      try {
+        if (!this.client.jar.get('ttwid')) {
+          await this.client.bootstrap(true);
+          await saveCookies(this.client.exportCookies());
+        }
+      } catch (e) { /* continue to feed retry */ }
+      await this.loadFeed(true);
+      if (this.feedItems.length > 0) {
+        this.startFeedPlayback(0);
+      } else {
+        this.bootSplashError = true;
+        this.bootSplashText = this.feedError || '视频加载失败，请重试';
+      }
+    },
+
+    onSkipBootSplash() {
+      this.bootSplash = false;
+      this.bootSplashError = false;
     },
 
     stopPlaybackForBrowse() {
@@ -1351,9 +1639,14 @@ export default {
       if (this.mode === 'play') {
         this.stopPlaybackForBrowse();
       }
+      this.bootSplash = false;
       this.mode = 'browse';
       this.tab = id;
-      if (id === 'discover' && this.discoverItems.length === 0) this.loadDiscover(true);
+      if (id === 'search') {
+        if (this.searchHotWords.length === 0 || this.searchSuggestWords.length === 0) {
+          this.loadSearchHome(false);
+        }
+      }
       if (id === 'msg' && this.loggedIn) {
         if (this.msgConvs.length === 0) this.loadMessages(true);
         else if (this.msgItems.length > 0) this.scrollMsgToBottom(this._msgSelectGen);
@@ -1476,68 +1769,285 @@ export default {
       }
     },
 
-    async loadDiscover(reset) {
-      if (this.discoverLoading) return;
-      this.discoverLoading = true;
-      this.discoverError = '';
-      if (reset) {
-        this.discoverRefreshIdx = 1;
-        this.discoverStatusText = '加载中…';
-      }
+    /* ---------------- SEARCH (Hot Board / Suggest / General / Video / User) ---------------- */
+    async loadSearchHome(force) {
+      if (this.searchHomeLoading && !force) return;
+      this.searchHomeLoading = true;
       try {
         if (!this.client.jar.get('ttwid')) await this.client.bootstrap();
-        const filterIds = (!reset && this.discoverItems.length > 0)
-          ? this.discoverItems.slice(-20).map(function (x) { return x.id; }).join(',')
-          : '';
-        const res = await this.client.getModuleFeed({
-          count: 16,
-          refreshIndex: this.discoverRefreshIdx,
-          pullType: 2,
-          useLiteType: 0,
-          filterGids: filterIds
-        });
-        const list = (res && Array.isArray(res.aweme_list)) ? res.aweme_list : [];
-        const normalized = [];
-        for (let i = 0; i < list.length; i++) {
-          const item = normalizeAweme(list[i]);
-          if (item) normalized.push(item);
-        }
-        if (reset) {
-          this.discoverItems = normalized;
-        } else {
-          const seen = {};
-          const merged = this.discoverItems.slice();
-          for (let i = 0; i < merged.length; i++) seen[merged[i].id] = true;
-          for (let i = 0; i < normalized.length; i++) {
-            if (!seen[normalized[i].id]) {
-              merged.push(normalized[i]);
-              seen[normalized[i].id] = true;
-            }
-          }
-          this.discoverItems = merged;
-        }
-        this.discoverRefreshIdx++;
-        this.discoverStatusText = this.discoverItems.length > 0 ? ('共 ' + this.discoverItems.length + ' 条') : '暂无内容';
-        saveCookies(this.client.exportCookies());
-        logWarn('[douyin] discover ok count=' + normalized.length + ' total=' + this.discoverItems.length);
-      } catch (e) {
-        const msg = (e && e.message) || '加载失败';
-        this.discoverError = msg;
-        this.discoverStatusText = '加载失败';
-        logWarn('[douyin] discover err: ' + msg);
+        await Promise.all([
+          this.loadHotWords(!!force),
+          this.loadSuggestWords()
+        ]);
       } finally {
-        this.discoverLoading = false;
+        this.searchHomeLoading = false;
       }
     },
 
-    onPlayDiscoverItem(idx) {
+    async loadHotWords(force) {
+      if (!force && this.searchHotWords.length > 0) return;
+      try {
+        const res = await this.client.getHotSearch({ boardType: 0 });
+        const list = normalizeHotWords(res);
+        if (list.length > 0) this.searchHotWords = list;
+        logWarn('[douyin] hot/search ok count=' + list.length);
+      } catch (e) {
+        logWarn('[douyin] hot/search err: ' + ((e && e.message) || e));
+      }
+    },
+
+    async loadSuggestWords() {
+      try {
+        const res = await this.client.getSuggestWords({ count: 9 });
+        const list = normalizeSuggestWords(res);
+        if (list.length > 0) this.searchSuggestWords = list;
+        logWarn('[douyin] suggest_words ok count=' + list.length);
+      } catch (e) {
+        logWarn('[douyin] suggest_words err: ' + ((e && e.message) || e));
+      }
+    },
+
+    async addSearchHistory(word) {
+      const kw = String(word || '').trim();
+      if (!kw) return;
+      const next = [kw];
+      for (let i = 0; i < this.searchHistory.length && next.length < 12; i++) {
+        if (this.searchHistory[i] !== kw) next.push(this.searchHistory[i]);
+      }
+      this.searchHistory = next;
+      await saveSearchHistory(next);
+    },
+
+    async onClearSearchHistory() {
+      this.searchHistory = [];
+      await saveSearchHistory([]);
+      this.showToast('已清空搜索历史');
+    },
+
+    async onOpenSearchInput() {
+      this._imBusy = true;
+      try {
+        const r = await input.open({
+          value: this.searchQuery || '',
+          placeholder: '搜索抖音视频或用户',
+          maxlength: 60
+        });
+        if (r && r.confirmed) {
+          const kw = String(r.text || '').trim();
+          this.searchQuery = kw;
+          if (kw) {
+            this.submitSearchQuery(kw);
+          }
+        }
+      } finally {
+        this._imBusy = false;
+      }
+    },
+
+    onClearSearchInput() {
+      this.searchQuery = '';
+      this.searchFilterOpen = false;
+      if (this.searchView === 'result') {
+        this.searchView = 'home';
+      }
+    },
+
+    onSubmitSearch() {
+      const kw = String(this.searchQuery || '').trim();
+      if (!kw) {
+        this.onOpenSearchInput();
+        return;
+      }
+      this.submitSearchQuery(kw);
+    },
+
+    onQuickSearch(word) {
+      const kw = String(word || '').trim();
+      if (!kw) return;
+      this.searchQuery = kw;
+      this.submitSearchQuery(kw);
+    },
+
+    submitSearchQuery(kw) {
+      const clean = String(kw || '').trim();
+      if (!clean) return;
+      this.searchQuery = clean;
+      this.searchActiveQuery = clean;
+      this.searchView = 'result';
+      this.searchFilterOpen = false;
+      this.addSearchHistory(clean);
+      this.executeSearch(true);
+    },
+
+    onBackSearchHome() {
+      this.searchView = 'home';
+      this.searchFilterOpen = false;
+    },
+
+    selectSearchSub(subId) {
+      if (this.searchSub === subId && !this.searchResultEmpty) return;
+      this.searchSub = subId;
+      this.searchFilterOpen = false;
+      this.executeSearch(true);
+    },
+
+    onSelectSearchSort(val) {
+      this.searchSortType = String(val || '0');
+      this.searchFilterOpen = false;
+      this.executeSearch(true);
+    },
+
+    onSelectSearchTime(val) {
+      this.searchPublishTime = String(val || '0');
+      this.searchFilterOpen = false;
+      this.executeSearch(true);
+    },
+
+    async executeSearch(reset) {
+      const kw = String(this.searchActiveQuery || this.searchQuery || '').trim();
+      if (!kw) return;
+      if (this.searchLoading && !reset) return;
+      const myGen = ++this._searchGen;
+      const sub = this.searchSub;
+      this.searchLoading = true;
+      this.searchError = '';
+      this.searchNeedLogin = false;
+      if (reset) {
+        this.searchCursor = 0;
+        this.searchHasMore = false;
+        this.searchId = '';
+        this.searchStatusText = '搜索中…';
+        if (sub === 'user') this.searchUserItems = [];
+        else this.searchVideoItems = [];
+      }
+      try {
+        if (!this.client.jar.get('ttwid')) await this.client.bootstrap();
+        const opts = {
+          offset: reset ? 0 : this.searchCursor,
+          count: 12,
+          searchId: reset ? '' : this.searchId,
+          sortType: this.searchSortType,
+          publishTime: this.searchPublishTime
+        };
+        let raw = null;
+        if (sub === 'user') {
+          raw = await this.client.searchUsers(kw, opts);
+        } else if (sub === 'video') {
+          raw = await this.client.searchVideos(kw, opts);
+        } else {
+          raw = await this.client.searchGeneral(kw, opts);
+        }
+        if (this._searchGen !== myGen) return;
+
+        if (sub === 'user') {
+          const parsed = normalizeSearchUsers(raw);
+          if (parsed.needLogin) {
+            this.searchNeedLogin = true;
+            this.searchStatusText = '需要登录';
+            return;
+          }
+          if (parsed.needVerify && parsed.users.length === 0) {
+            this.searchError = '触发风控验证，请稍后重试';
+            this.searchStatusText = '触发风控';
+            return;
+          }
+          if (reset) {
+            this.searchUserItems = parsed.users;
+          } else {
+            const seen = {};
+            const merged = this.searchUserItems.slice();
+            for (let i = 0; i < merged.length; i++) seen[merged[i].secUid || merged[i].uid] = true;
+            for (let i = 0; i < parsed.users.length; i++) {
+              const k = parsed.users[i].secUid || parsed.users[i].uid;
+              if (!seen[k]) {
+                merged.push(parsed.users[i]);
+                seen[k] = true;
+              }
+            }
+            this.searchUserItems = merged;
+          }
+          this.searchCursor = parsed.cursor || this.searchUserItems.length;
+          this.searchHasMore = !!(parsed.hasMore && parsed.users.length > 0);
+          if (parsed.searchId) this.searchId = parsed.searchId;
+          this.searchStatusText = this.searchUserItems.length > 0 ? ('共 ' + this.searchUserItems.length + ' 位用户') : '暂无结果';
+          logWarn('[douyin] search/user ok kw=' + kw.length + ' count=' + parsed.users.length + ' total=' + this.searchUserItems.length);
+        } else {
+          const parsed = normalizeSearchVideos(raw);
+          if (parsed.needLogin) {
+            this.searchNeedLogin = true;
+            this.searchStatusText = '需要登录';
+            return;
+          }
+          if (parsed.needVerify && parsed.items.length === 0) {
+            this.searchError = '触发风控验证，请稍后重试';
+            this.searchStatusText = '触发风控';
+            return;
+          }
+          if (reset) {
+            this.searchVideoItems = parsed.items;
+          } else {
+            const seen = {};
+            const merged = this.searchVideoItems.slice();
+            for (let i = 0; i < merged.length; i++) seen[merged[i].id] = true;
+            for (let i = 0; i < parsed.items.length; i++) {
+              if (!seen[parsed.items[i].id]) {
+                merged.push(parsed.items[i]);
+                seen[parsed.items[i].id] = true;
+              }
+            }
+            this.searchVideoItems = merged;
+          }
+          this.searchCursor = parsed.cursor || this.searchVideoItems.length;
+          this.searchHasMore = !!(parsed.hasMore && parsed.items.length > 0);
+          if (parsed.searchId) this.searchId = parsed.searchId;
+          this.searchStatusText = this.searchVideoItems.length > 0 ? ('共 ' + this.searchVideoItems.length + ' 条结果') : '暂无结果';
+          logWarn('[douyin] search/' + sub + ' ok kw=' + kw.length + ' count=' + parsed.items.length + ' total=' + this.searchVideoItems.length);
+        }
+        saveCookies(this.client.exportCookies());
+      } catch (e) {
+        if (this._searchGen !== myGen) return;
+        const msg = (e && e.message) || '搜索失败';
+        if (!this.loggedIn && (msg.indexOf('len=0') >= 0 || msg.indexOf('非JSON') >= 0)) {
+          this.searchNeedLogin = true;
+          this.searchStatusText = '需要登录';
+        } else {
+          this.searchError = msg;
+          this.searchStatusText = '搜索失败';
+        }
+        logWarn('[douyin] search/' + sub + ' err: ' + msg);
+      } finally {
+        if (this._searchGen === myGen) this.searchLoading = false;
+      }
+    },
+
+    onPlaySearchVideo(idx) {
       this._prevMode = 'browse';
-      this._prevTab = 'discover';
+      this._prevTab = 'search';
       this.playFromSub = true;
       this.drawerOpen = false;
-      this.playlist = this.discoverItems.slice();
+      this.playlist = this.searchVideoItems.slice();
       this.playlistIdx = idx;
       this.playItem(this.playlist[idx]);
+    },
+
+    onOpenSearchUserSpace(u) {
+      if (!u || !u.secUid) return;
+      this.openAuthorSpace(u.secUid, u.uid, u, 'browse');
+    },
+
+    async onToggleFollowSearchUser(u) {
+      if (!this.loggedIn) {
+        this.showToast('请先扫码登录');
+        return;
+      }
+      if (!u || !u.secUid) return;
+      const next = u.followed ? 0 : 1;
+      try {
+        await this.executeFollow(u.uid, u.secUid, next, '');
+      } catch (e) {
+        logWarn('[douyin] search follow err: ' + ((e && e.message) || e));
+        this.showToast('关注操作失败');
+      }
     },
 
     /* ---------------- FOLLOW FEED (关注: /aweme/v1/web/follow/feed/) ---------------- */
@@ -1666,10 +2176,16 @@ export default {
       if (this.gen !== myGen) return;
       if (!r.ok) {
         this.play = Object.assign({}, this.play, { state: 'error', note: r.message || '打开视频失败' });
+        if (this.bootSplash) {
+          this.bootSplashError = true;
+          this.bootSplashText = r.message || '视频加载失败，请重试';
+        }
         logWarn('[douyin] open fail: ' + (r.message || ''));
         return;
       }
 
+      this.bootSplash = false;
+      this.bootSplashError = false;
       this.play = Object.assign({}, this.play, {
         state: 'playing',
         session: r.session,
@@ -2098,7 +2614,7 @@ export default {
       if (this.curItem && this.curItem.id === awemeId) {
         this.curItem = Object.assign({}, this.curItem, patch);
       }
-      const lists = [this.playlist, this.feedItems, this.discoverItems, this.followItems, this.relatedItems];
+      const lists = [this.playlist, this.feedItems, this.searchVideoItems, this.followItems, this.relatedItems];
       for (let k = 0; k < lists.length; k++) {
         const arr = lists[k];
         if (!Array.isArray(arr)) continue;
@@ -2120,7 +2636,7 @@ export default {
           user: Object.assign({}, this.space.user, { followed: !!followed })
         });
       }
-      const lists = [this.playlist, this.feedItems, this.discoverItems, this.followItems, this.relatedItems];
+      const lists = [this.playlist, this.feedItems, this.searchVideoItems, this.followItems, this.relatedItems];
       for (let k = 0; k < lists.length; k++) {
         const arr = lists[k];
         if (!Array.isArray(arr)) continue;
@@ -2129,6 +2645,11 @@ export default {
             arr[i] = Object.assign({}, arr[i], { followed: !!followed });
           }
         }
+      }
+      if (Array.isArray(this.searchUserItems) && this.searchUserItems.length > 0) {
+        this.searchUserItems = this.searchUserItems.map(function (u) {
+          return (u && u.secUid === secUid) ? Object.assign({}, u, { followed: !!followed }) : u;
+        });
       }
     },
 
@@ -3226,10 +3747,8 @@ export default {
       this.loginModal = Object.assign({}, this.loginModal, { visible: false, pendingAction: null });
       cleanupQrFiles();
       this.feedItems = [];
-      this.discoverItems = [];
       this.followItems = [];
       this.feedRefreshIdx = 1;
-      this.discoverRefreshIdx = 1;
       this.followCursor = 0;
       this.followLevel = 1;
       this.followHasMore = true;
@@ -3247,7 +3766,9 @@ export default {
       this._imAwemeCache = {};
       this.showToast('登录成功');
       await this.refreshSelfProfile();
-      if (this.tab === 'follow') {
+      if (this.tab === 'search' && this.searchView === 'result' && this.searchActiveQuery) {
+        this.executeSearch(true);
+      } else if (this.tab === 'follow') {
         this.selectTab('follow');
       } else if (this.tab === 'msg') {
         this.loadMessages(true);
@@ -3293,10 +3814,10 @@ export default {
       this.loggedIn = false;
       this.selfUser = emptyUser();
       this.feedItems = [];
-      this.discoverItems = [];
+      this.searchVideoItems = [];
+      this.searchUserItems = [];
       this.followItems = [];
       this.feedRefreshIdx = 1;
-      this.discoverRefreshIdx = 1;
       this.followCursor = 0;
       this.followLevel = 1;
       this.followHasMore = true;
@@ -3345,7 +3866,8 @@ export default {
       this.loggedIn = false;
       this.selfUser = emptyUser();
       this.feedItems = [];
-      this.discoverItems = [];
+      this.searchVideoItems = [];
+      this.searchUserItems = [];
       this.followItems = [];
       this.followCursor = 0;
       this.followLevel = 1;

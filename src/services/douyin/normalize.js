@@ -485,3 +485,142 @@ export function applyImAwemeDetail(msg, awemeItem) {
     unavailable: false
   });
 }
+
+/* ---------------- Search Normalizers ---------------- */
+export function normalizeHotWords(res) {
+  const data = (res && res.data) || {};
+  const raw = Array.isArray(data.word_list) && data.word_list.length > 0
+    ? data.word_list
+    : (Array.isArray(data.trending_list) ? data.trending_list : []);
+  const out = [];
+  const seen = {};
+  for (let i = 0; i < raw.length && out.length < 20; i++) {
+    const it = raw[i];
+    if (!it) continue;
+    const word = stripEmoji(it.word || '').trim();
+    if (!word || seen[word]) continue;
+    seen[word] = true;
+    const rank = out.length + 1;
+    const lbl = Number(it.label) || 0;
+    const badge = lbl === 4 ? '爆' : (lbl === 3 ? '热' : (lbl === 1 ? '新' : ''));
+    const badgeCls = lbl === 4
+      ? 'dy-hot-tag dy-hot-tag-boom'
+      : (lbl === 3 ? 'dy-hot-tag dy-hot-tag-hot' : (lbl === 1 ? 'dy-hot-tag dy-hot-tag-new' : ''));
+    const rankCls = rank === 1
+      ? 'dy-hot-rank dy-hot-rank-1'
+      : (rank === 2 ? 'dy-hot-rank dy-hot-rank-2' : (rank === 3 ? 'dy-hot-rank dy-hot-rank-3' : 'dy-hot-rank'));
+    const hv = Number(it.hot_value) || 0;
+    out.push({
+      rank: rank,
+      rankText: String(rank),
+      rankCls: rankCls,
+      word: word,
+      sWord: clipText(word, 17),
+      hotText: hv > 0 ? formatCount(hv) : '',
+      badge: badge,
+      badgeCls: badgeCls
+    });
+  }
+  return out;
+}
+
+export function normalizeSuggestWords(res) {
+  const groups = (res && Array.isArray(res.data)) ? res.data : [];
+  const out = [];
+  const seen = {};
+  for (let g = 0; g < groups.length; g++) {
+    const words = (groups[g] && Array.isArray(groups[g].words)) ? groups[g].words : [];
+    for (let i = 0; i < words.length && out.length < 10; i++) {
+      const w = words[i];
+      const text = stripEmoji((w && w.word) || '').trim();
+      if (!text || seen[text]) continue;
+      seen[text] = true;
+      out.push({
+        id: String((w && w.id) || ('sw_' + out.length)),
+        word: text,
+        sWord: clipText(text, 12)
+      });
+    }
+  }
+  return out;
+}
+
+function extractSearchMeta(res) {
+  const r = res || {};
+  const sc = Number(r.status_code);
+  const nilType = (r.search_nil_info && r.search_nil_info.search_nil_type) || '';
+  const searchId = (r.log_pb && r.log_pb.impr_id)
+    || (r.extra && (r.extra.search_request_id || r.extra.logid))
+    || '';
+  return {
+    statusCode: isNaN(sc) ? 0 : sc,
+    statusMsg: String(r.status_msg || ''),
+    needLogin: sc === 2483,
+    needVerify: nilType === 'verify_check',
+    searchId: String(searchId || ''),
+    cursor: Number(r.cursor) || 0,
+    hasMore: r.has_more === 1 || r.has_more === true
+  };
+}
+
+export function normalizeSearchVideos(res) {
+  const meta = extractSearchMeta(res);
+  const r = res || {};
+  const raw = Array.isArray(r.data)
+    ? r.data
+    : (Array.isArray(r.aweme_list) ? r.aweme_list : []);
+  const items = [];
+  const seen = {};
+  for (let i = 0; i < raw.length; i++) {
+    const entry = raw[i];
+    if (!entry) continue;
+    const candidates = [];
+    if (entry.aweme_info) candidates.push(entry.aweme_info);
+    else if (entry.aweme) candidates.push(entry.aweme);
+    else if (entry.aweme_id && entry.video) candidates.push(entry);
+    if (entry.aweme_mix_info && Array.isArray(entry.aweme_mix_info.mix_items)) {
+      for (let j = 0; j < entry.aweme_mix_info.mix_items.length; j++) {
+        candidates.push(entry.aweme_mix_info.mix_items[j]);
+      }
+    }
+    for (let k = 0; k < candidates.length; k++) {
+      const norm = normalizeAweme(candidates[k]);
+      if (norm && !seen[norm.id]) {
+        seen[norm.id] = true;
+        items.push(norm);
+      }
+    }
+  }
+  return Object.assign(meta, { items: items });
+}
+
+export function normalizeSearchUsers(res) {
+  const meta = extractSearchMeta(res);
+  const r = res || {};
+  const raw = Array.isArray(r.user_list)
+    ? r.user_list
+    : (Array.isArray(r.data) ? r.data : []);
+  const users = [];
+  const seen = {};
+  for (let i = 0; i < raw.length; i++) {
+    const entry = raw[i];
+    if (!entry) continue;
+    const u = entry.user_info || entry;
+    if (!u || (!u.uid && !u.sec_uid)) continue;
+    const norm = normalizeUser(u);
+    if (!norm) continue;
+    const key = norm.secUid || norm.uid;
+    if (seen[key]) continue;
+    seen[key] = true;
+    const verify = stripEmoji(u.custom_verify || u.enterprise_verify_reason || '').trim();
+    const parts = [];
+    if (norm.uniqueId) parts.push('抖音号 ' + norm.uniqueId);
+    parts.push('粉丝 ' + norm.followerText);
+    parts.push('获赞 ' + norm.favoritedText);
+    users.push(Object.assign(norm, {
+      verifyText: clipText(verify, 18),
+      statsText: parts.join(' · ')
+    }));
+  }
+  return Object.assign(meta, { users: users });
+}

@@ -436,6 +436,27 @@ def make_tab_discover(path, color, filled=False, size=48):
     finish(img, size, path)
 
 
+def make_tab_search(path, color, filled=False, size=48):
+    """Douyin Web sidebar & search-bar magnifying glass icon."""
+    img = new_canvas(size)
+    d = ImageDraw.Draw(img)
+    W = size * SCALE
+    lw = int(round(SCALE * (3.1 if filled else 2.6)))
+    cx, cy = W * 0.44, W * 0.44
+    r = W * 0.26
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=color, width=lw)
+    if filled:
+        # Inner subtle highlight ring for active solid feel without losing lens clarity
+        r2 = W * 0.21
+        d.ellipse([cx - r2, cy - r2, cx + r2, cy + r2], outline=color, width=int(round(SCALE * 1.4)))
+    hx0 = cx + r * 0.72
+    hy0 = cy + r * 0.72
+    hx1 = W * 0.83
+    hy1 = W * 0.83
+    round_line(d, (hx0, hy0), (hx1, hy1), int(round(SCALE * (3.3 if filled else 2.8))), color)
+    finish(img, size, path)
+
+
 def make_close(path, color=WHITE, size=48):
     img = new_canvas(size)
     d = ImageDraw.Draw(img)
@@ -464,8 +485,9 @@ def main():
         make_app_icon(os.path.join(ICON_DIR, 'logo.png'), size=64, with_bg=False)
     make_tab_feed(os.path.join(ICON_DIR, 'tab_feed.png'), DIM, filled=False)
     make_tab_feed(os.path.join(ICON_DIR, 'tab_feed_on.png'), WHITE, filled=True)
-    make_tab_discover(os.path.join(ICON_DIR, 'tab_discover.png'), DIM, filled=False)
-    make_tab_discover(os.path.join(ICON_DIR, 'tab_discover_on.png'), WHITE, filled=True)
+    make_tab_search(os.path.join(ICON_DIR, 'tab_search.png'), DIM, filled=False)
+    make_tab_search(os.path.join(ICON_DIR, 'tab_search_on.png'), WHITE, filled=True)
+    make_tab_search(os.path.join(ICON_DIR, 'search_sm.png'), DIM, filled=False)
     make_tab_follow(os.path.join(ICON_DIR, 'tab_follow.png'), DIM, filled=False)
     make_tab_follow(os.path.join(ICON_DIR, 'tab_follow_on.png'), WHITE, filled=True)
     make_tab_msg(os.path.join(ICON_DIR, 'tab_msg.png'), DIM, filled=False)

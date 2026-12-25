@@ -7,7 +7,8 @@ const MEMORY = {};
 export const KEYS = {
   session: 'dy_session',
   settings: 'dy_settings',
-  history: 'dy_history'
+  history: 'dy_history',
+  searchHistory: 'dy_search_history'
 };
 
 function getSetPair(key) {
@@ -132,4 +133,14 @@ export async function loadHistory() {
 export function saveHistory(list) {
   const arr = Array.isArray(list) ? list.slice(0, 40) : [];
   return setJson(KEYS.history, arr);
+}
+
+export async function loadSearchHistory() {
+  const list = await getJson(KEYS.searchHistory, []);
+  return Array.isArray(list) ? list.filter(function (s) { return typeof s === 'string' && s.trim(); }).slice(0, 12) : [];
+}
+
+export function saveSearchHistory(list) {
+  const arr = Array.isArray(list) ? list.filter(function (s) { return typeof s === 'string' && s.trim(); }).slice(0, 12) : [];
+  return setJson(KEYS.searchHistory, arr);
 }
