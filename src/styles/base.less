@@ -2534,6 +2534,126 @@
   color: @dy-rose;
 }
 
+.dy-set-item-sponsor {
+  background-color: #EBB42C;
+  border-width: 1px; /* px-keep: hairline */
+  border-style: solid;
+  border-color: #FFE285;
+}
+
+.dy-set-item-sponsor:active {
+  background-color: #D69D18;
+}
+
+.dy-set-title-gold {
+  color: #1A1205;
+  font-weight: 700;
+}
+
+.dy-set-desc-gold {
+  color: #4D3608;
+}
+
+.dy-set-val-gold {
+  background-color: #1A1408;
+  border-width: 1px; /* px-keep: hairline */
+  border-style: solid;
+  border-color: rgba(255, 226, 133, 0.45);
+}
+
+.dy-set-val-text-gold {
+  color: @dy-gold;
+}
+
+/* ==================== Sponsor QR Popup (Landscape) ==================== */
+.dy-sponsor-page {
+  width: 100vw;
+  height: 100vh;
+  background-color: @dy-bg;
+  justify-content: center;
+  align-items: center;
+  flex-direction: row;
+}
+
+.dy-sponsor-card {
+  width: 62.5vw;
+  height: 85.7143vh;
+  border-radius: 1.4583vw;
+  background-color: @dy-card;
+  border-width: 1px; /* px-keep: hairline */
+  border-style: solid;
+  border-color: rgba(250, 206, 21, 0.30);
+  padding-left: 2.6042vw;
+  padding-right: 2.6042vw;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.dy-sponsor-qr-box {
+  width: 19.7917vw;
+  height: 19.7917vw;
+  border-radius: 1.25vw;
+  background-color: #FFFFFF;
+  justify-content: center;
+  align-items: center;
+  padding-left: 0.7292vw;
+  padding-right: 0.7292vw;
+  padding-top: 0.7292vw;
+  padding-bottom: 0.7292vw;
+  margin-right: 2.6042vw;
+}
+
+.dy-sponsor-qr-img {
+  width: 18.3333vw;
+  height: 18.3333vw;
+}
+
+.dy-sponsor-side {
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0px; /* px-keep: zero */
+  flex-direction: column;
+  justify-content: center;
+}
+
+.dy-sponsor-title {
+  font-size: 1.7708vw;
+  line-height: 2.2917vw;
+  color: @dy-gold;
+  font-weight: 700;
+}
+
+.dy-sponsor-slogan {
+  font-size: 1.25vw;
+  line-height: 1.7708vw;
+  color: @dy-text-90;
+  margin-top: 2.2556vh;
+  font-weight: 600;
+}
+
+.dy-sponsor-hint {
+  font-size: 1.0938vw;
+  line-height: 1.5625vw;
+  color: @dy-text-50;
+  margin-top: 1.5038vh;
+}
+
+.dy-sponsor-btns {
+  flex-direction: row;
+  align-items: center;
+  margin-top: 4.5113vh;
+}
+
+.dy-btn-gold {
+  background-color: @dy-gold;
+}
+
+.dy-btn-text-dark {
+  color: #161823;
+  font-weight: 700;
+}
+
 /* ==================== Douyin Web QR Login & SMS MFA Page ==================== */
 .dy-login-page {
   width: 100vw;
@@ -5042,6 +5162,102 @@
 
 .dy-pt-set-pill-txt-danger {
   color: @dy-rose;
+}
+
+.dy-pt-set-card-sponsor {
+  background-color: #EBB42C;
+  border-width: 1px; /* px-keep: hairline */
+  border-style: solid;
+  border-color: #FFE285;
+}
+
+.dy-pt-set-card-sponsor:active {
+  background-color: #D69D18;
+}
+
+.dy-pt-set-title-gold {
+  color: #1A1205;
+  font-weight: 700;
+}
+
+.dy-pt-set-desc-gold {
+  color: #4D3608;
+}
+
+.dy-pt-set-pill-gold {
+  background-color: #1A1408;
+  border-width: 1px; /* px-keep: hairline */
+  border-style: solid;
+  border-color: rgba(255, 226, 133, 0.45);
+}
+
+.dy-pt-set-pill-txt-gold {
+  color: @dy-gold;
+}
+
+/* Portrait Sponsor QR Modal */
+.dy-pt-sponsor-body {
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0px; /* px-keep: zero */
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-left: 2.0833vw;
+  padding-right: 2.0833vw;
+  padding-bottom: 3.125vw;
+}
+
+.dy-pt-sponsor-qr-box {
+  width: 21.875vw;
+  height: 21.875vw;
+  border-radius: 1.4583vw;
+  background-color: #FFFFFF;
+  align-items: center;
+  justify-content: center;
+  padding-top: 0.8333vw;
+  padding-right: 0.8333vw;
+  padding-bottom: 0.8333vw;
+  padding-left: 0.8333vw;
+  margin-bottom: 2.0833vw;
+}
+
+.dy-pt-sponsor-qr-img {
+  width: 20.2083vw;
+  height: 20.2083vw;
+}
+
+.dy-pt-sponsor-title {
+  font-size: 1.6667vw;
+  line-height: 2.1875vw;
+  font-weight: 700;
+  color: @dy-gold;
+  text-align: center;
+}
+
+.dy-pt-sponsor-slogan {
+  font-size: 1.1979vw;
+  line-height: 1.7188vw;
+  color: @dy-text-70;
+  text-align: center;
+  margin-top: 0.8333vw;
+  margin-bottom: 2.6042vw;
+}
+
+.dy-pt-sponsor-close {
+  width: 16.6667vw;
+  height: 4.1667vw;
+  border-radius: 2.0833vw;
+  background-color: @dy-gold;
+  align-items: center;
+  justify-content: center;
+}
+
+.dy-pt-sponsor-close-txt {
+  font-size: 1.3542vw;
+  line-height: 1.7708vw;
+  font-weight: 700;
+  color: #161823;
 }
 
 .dy-pt-set-foot {

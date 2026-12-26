@@ -2,7 +2,7 @@
 
 面向网易有道词典笔（**X6 Pro / X7 / X7 Pro**，RK3562，aarch64）的抖音第三方客户端，参考抖音网页版深色沉浸视觉风格，运行于有道 **Falcon 小程序框架**（Vue 2 + QuickJS + Native C GStreamer/MPP/DRM 播放器）。
 
-![version](https://img.shields.io/badge/version-2.0.0-FE2C55)
+![version](https://img.shields.io/badge/version-2.0.1-FE2C55)
 ![platform](https://img.shields.io/badge/platform-Youdao%20X6%20Pro%20%7C%20X7%20%7C%20X7%20Pro-blue)
 ![license](https://img.shields.io/badge/license-GPL--3.0-green)
 
@@ -19,6 +19,7 @@
 - **图文作品与富媒体评论（v2.0.0）**：支持图文帖左右滑动浏览与 BGM 播放；评论区支持 `[看]` 等内置表情、图片表情包与评论配图展示。
 - **私信体验全面升级（v2.0.0）**：支持好友火花标识、消息已读/未读回执与红点提示、活跃会话与消息列表自动实时同步接收、以及自定义动画 WebP/GIF 贴纸原生首帧解码显示（`dyhttp` 内置纯 C 首帧提取器）。
 - **深度性能与内存优化（v2.0.0）**：`dyhttp` 升级为固定线程池 + DNS/TLS 会话共享与连接复用 + 16MB LRU 图片缓存上限 + 6s 转码超时保护；`player2` 异步化蓝牙探测与原子化状态读取；前端合并 HTTP/图片轮询定时器、按需懒加载评论、优化 Vue 响应式重绘与动画曲线，显著降低 RK3562 卡顿与内存占用。
+- **赞赏支持入口与纯净二维码弹窗（v2.0.1）**：横竖屏设置界面第一项新增金色赞赏卡片，点击弹出等比白底微信赞赏码弹窗。
 - **多机型自适应与原生硬解播放**：
   - `src/services/device_profile.js` 与 `src/services/layout.js` 自动识别 X6 Pro（`960×266`）、X7（`960×266`）与 X7 Pro（`936×280`）的视口和面板偏移。
   - 原生模块 `libjsapi_dyhttp.so`（基于 `libcurl` 的异步网络与 Cookie/二进制响应支持）和 `libjsapi_player2.so`（基于 GStreamer + Rockchip MPP 硬解 + DRM/KMS 硬件视频平面直出）。

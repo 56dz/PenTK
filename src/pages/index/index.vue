@@ -103,6 +103,53 @@
     </div>
   </div>
 
+  <!-- Top-level Portrait Sponsor QR Modal -->
+  <div v-else-if="sponsorModalVisible && isPortraitMode" class="dy-pt-root">
+    <div class="dy-pt-canvas" :style="L.pt.ptFullCanvas">
+      <div class="dy-pt-page dy-pt-page-in">
+        <div class="dy-pt-topbar" :style="ptTopBarStyle">
+          <div class="dy-pt-back-btn" @click="onCloseSponsorModal">
+            <image class="dy-pt-back-icon" :src="icons.back" resize="contain"></image>
+            <text class="dy-pt-back-text">返回</text>
+          </div>
+          <div class="dy-pt-toptitle-box">
+            <text class="dy-pt-toptitle">赞赏支持</text>
+          </div>
+          <div class="dy-pt-back-spacer"></div>
+        </div>
+        <div class="dy-pt-sponsor-body">
+          <div class="dy-pt-sponsor-qr-box">
+            <image class="dy-pt-sponsor-qr-img" :src="icons.sponsorQr" resize="contain"></image>
+          </div>
+          <text class="dy-pt-sponsor-title">微信扫一扫赞赏</text>
+          <text class="dy-pt-sponsor-slogan">你的每一份赞赏，都是持续打磨与免费更新的动力</text>
+          <div class="dy-pt-sponsor-close" @click="onCloseSponsorModal">
+            <text class="dy-pt-sponsor-close-txt">关闭</text>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top-level Landscape Sponsor QR Modal -->
+  <div v-else-if="sponsorModalVisible" class="dy-sponsor-page">
+    <div class="dy-sponsor-card">
+      <div class="dy-sponsor-qr-box">
+        <image class="dy-sponsor-qr-img" :src="icons.sponsorQr" resize="contain"></image>
+      </div>
+      <div class="dy-sponsor-side">
+        <text class="dy-sponsor-title">微信扫一扫赞赏</text>
+        <text class="dy-sponsor-slogan">你的每一份赞赏，都是持续打磨与免费更新的动力</text>
+        <text class="dy-sponsor-hint">打开手机微信扫描左侧二维码，心意随意，感谢支持</text>
+        <div class="dy-sponsor-btns">
+          <div class="dy-btn dy-btn-first dy-btn-gold" @click="onCloseSponsorModal">
+            <text class="dy-btn-text dy-btn-text-dark">关闭</text>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Top-level First-Run Orientation Preference Picker -->
   <div v-else-if="showModePicker" class="dy-picker-page">
     <div class="dy-picker-head">
@@ -696,6 +743,17 @@
           <text class="dy-pt-toast-text">{{ toastText }}</text>
         </div>
         <scroller class="dy-pt-scroll">
+          <text class="dy-pt-set-sec">支持作者</text>
+          <div class="dy-pt-set-card dy-pt-set-card-sponsor" @click="onOpenSponsorModal">
+            <div class="dy-pt-set-left">
+              <text class="dy-pt-set-title dy-pt-set-title-gold">请作者喝杯咖啡</text>
+              <text class="dy-pt-set-desc dy-pt-set-desc-gold">你的每一份赞赏，都是持续打磨与免费更新的动力</text>
+            </div>
+            <div class="dy-pt-set-pill dy-pt-set-pill-gold">
+              <text class="dy-pt-set-pill-txt dy-pt-set-pill-txt-gold">赞赏码</text>
+            </div>
+          </div>
+
           <text class="dy-pt-set-sec">界面与内容</text>
           <div class="dy-pt-set-card" @click="onToggleUiMode">
             <div class="dy-pt-set-left">
@@ -1859,6 +1917,14 @@
           </div>
         </div>
         <scroller class="dy-scroll">
+          <div class="dy-set-item dy-set-item-sponsor" @click="onOpenSponsorModal">
+            <div class="dy-set-left">
+              <text class="dy-set-title dy-set-title-gold">请作者喝杯咖啡 · 赞赏支持</text>
+              <text class="dy-set-desc dy-set-desc-gold">用爱发电不易，你的每一份赞赏都是持续打磨与免费更新的最大动力</text>
+            </div>
+            <div class="dy-set-val dy-set-val-gold"><text class="dy-set-val-text dy-set-val-text-gold">赞赏码</text></div>
+          </div>
+
           <div class="dy-set-item" @click="onToggleUiMode">
             <div class="dy-set-left">
               <text class="dy-set-title">界面模式</text>
@@ -2084,6 +2150,7 @@ import iconSparkPurple from '../../assets/icons/spark_purple.png';
 import iconSparkBlue from '../../assets/icons/spark_blue.png';
 import iconSparkGreen from '../../assets/icons/spark_green.png';
 import iconSparkGray from '../../assets/icons/spark_gray.png';
+import iconSponsorQr from '../../assets/icons/sponsor_qr.png';
 
 const SPARK_ICONS = {
   normal: iconSparkNormal,
@@ -2187,6 +2254,7 @@ export default {
       bootSplashText: '正在加载视频',
       bootSplashError: false,
       showModePicker: false,
+      sponsorModalVisible: false,
       ptSubPage: '',
       icons: {
         logo: iconLogo,
@@ -2209,7 +2277,8 @@ export default {
         commentOn: iconCommentOn,
         send: iconSend,
         share: iconShare,
-        shareOn: iconShareOn
+        shareOn: iconShareOn,
+        sponsorQr: iconSponsorQr
       },
       ptNavTabs: [
         { id: 'feed', label: '首页' },
@@ -2487,6 +2556,7 @@ export default {
       return this.drawerOpen && !this.immersive;
     },
     holeVisible() {
+      if (this.sponsorModalVisible) return false;
       if (this.curItem && this.curItem.isImages) return false;
       if (this.isPortraitMode && this.ptSubPage) return false;
       return !this.bootSplash && this.mode === 'play' && (this.play.state === 'playing' || this.play.state === 'paused' || this.play.state === 'ended');
@@ -2610,7 +2680,7 @@ export default {
       return this.msgDraft ? clipText(this.msgDraft, 22) : '点击输入私信内容…';
     },
     settingSubtitle() {
-      return '抖音 · 有道 ' + (this.deviceModelLabel || 'X6 Pro') + ' v2.0.0';
+      return '抖音 · 有道 ' + (this.deviceModelLabel || 'X6 Pro') + ' v2.0.1';
     },
     searchInputText() {
       return this.searchQuery ? clipText(this.searchQuery, 28) : '搜索视频、用户或感兴趣的内容';
@@ -6832,6 +6902,15 @@ export default {
       } finally {
         this._imBusy = false;
       }
+    },
+
+    onOpenSponsorModal() {
+      if (this.mode === 'play') this.stopPlaybackForBrowse();
+      this.sponsorModalVisible = true;
+    },
+
+    onCloseSponsorModal() {
+      this.sponsorModalVisible = false;
     },
 
     onCloseLogin() {
