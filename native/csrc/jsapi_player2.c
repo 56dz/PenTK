@@ -108,6 +108,37 @@ static long long arg_int(JSContext *ctx, int argc, JSValueConst *argv, int i, lo
  *   - 无 ".."（防目录穿越，本地路径场景）
  *   - 必须是 http(s):// 开头，或以 / 开头的绝对路径
  */
+static int url_ends_ext_ci(const char *s, const char *ext) {
+    const char *q;
+    const char *h;
+    size_t n;
+    size_t elen;
+    size_t i;
+    if (!s || !ext) return 0;
+    q = strchr(s, '?');
+    h = strchr(s, '#');
+    if (h && (!q || h < q)) q = h;
+    n = q ? (size_t)(q - s) : strlen(s);
+    elen = strlen(ext);
+    if (n < elen) return 0;
+    for (i = 0; i < elen; i++) {
+        char a = s[n - elen + i];
+        char b = ext[i];
+        if (a >= 'A' && a <= 'Z') a += 'a' - 'A';
+        if (b >= 'A' && b <= 'Z') b += 'a' - 'A';
+        if (a != b) return 0;
+    }
+    return 1;
+}
+
+static int is_audio_only_url(const char *s) {
+    if (!s || !s[0]) return 0;
+    return url_ends_ext_ci(s, ".mp3") || url_ends_ext_ci(s, ".m4a") ||
+           url_ends_ext_ci(s, ".aac") || url_ends_ext_ci(s, ".ogg") ||
+           url_ends_ext_ci(s, ".opus") || url_ends_ext_ci(s, ".flac") ||
+           url_ends_ext_ci(s, ".wav");
+}
+
 static int valid_input(const char *s) {
     size_t n;
     size_t i;
@@ -184,6 +215,7 @@ static JSValue js_open(JSContext *ctx, JSValueConst this_val, int argc, JSValueC
     long long transpose;
     long long x, y, w, h;
     long long fps_cap;
+    int video_flag;
     pb2_open_req_t *req;
     JSValue res;
     (void)this_val;
@@ -212,6 +244,10 @@ static JSValue js_open(JSContext *ctx, JSValueConst this_val, int argc, JSValueC
     ref = arg_str(ctx, argc, argv, 12);
     input2 = arg_str(ctx, argc, argv, 13);
     fps_cap = arg_int(ctx, argc, argv, 14, 0);
+    video_flag = (argc >= 25) ? (arg_int(ctx, argc, argv, 24, 1) ? 1 : 0) : 1;
+    if ((!input2 || !input2[0]) && is_audio_only_url(input)) {
+        video_flag = 0;
+    }
 
     if (!valid_user_agent(ua)) {
         JS_FreeCString(ctx, input);
@@ -239,9 +275,9 @@ static JSValue js_open(JSContext *ctx, JSValueConst this_val, int argc, JSValueC
         return mk_fail(ctx, "PLAYER_BAD_INPUT", "input2 非法");
     }
     /* 矩形必须落在面板内：x 是 0..266 的逻辑列坐标（native 加 107 偏移），
-     * y/w/h 是物理像素。给 0 或负数一律拒绝——写死一个默认值会让 JS 层
-     * 以为布局生效了，实际画错位置。 */
-    if (w <= 0 || h <= 0 || w > 4096 || h > 4096 || x < 0 || x > 4096 || y < 0 || y > 4096) {
+     * y/w/h 是物理像素。音频专用模式（video==0 或音频 URL 且 w==0 && h==0）允许 0,0,0,0。 */
+    if (!(video_flag == 0 && w == 0 && h == 0) &&
+        (w <= 0 || h <= 0 || w > 4096 || h > 4096 || x < 0 || x > 4096 || y < 0 || y > 4096)) {
         JS_FreeCString(ctx, input);
         if (audio_dev) JS_FreeCString(ctx, audio_dev);
         if (ua) JS_FreeCString(ctx, ua);
@@ -333,7 +369,7 @@ static JSValue js_open(JSContext *ctx, JSValueConst this_val, int argc, JSValueC
     req->logicalH = (argc >= 24) ? (int)arg_int(ctx, argc, argv, 23, 0) : 0;
     if (req->logicalW < 0 || req->logicalW > 4096) req->logicalW = 0;
     if (req->logicalH < 0 || req->logicalH > 4096) req->logicalH = 0;
-    req->video = (argc >= 25) ? (arg_int(ctx, argc, argv, 24, 1) ? 1 : 0) : 1;
+    req->video = video_flag;
 
     JS_FreeCString(ctx, input);
     if (audio_dev) JS_FreeCString(ctx, audio_dev);
@@ -588,6 +624,23 @@ static JSValue js_set_sound(JSContext *ctx, JSValueConst this_val, int argc, JSV
     return mk_ok(ctx);
 }
 
+/*
+ * setVolume(pct)：运行时设置播放器会话软件音量倍率（0..100；<0 恢复默认 100%）。
+ * 非阻塞入队，不改系统 Master/AVRCP。
+ */
+static JSValue js_set_volume(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+    long long pct;
+    (void)this_val;
+    if (argc < 1) return mk_fail(ctx, "PLAYER_BAD_ARG", "setVolume(0..100)");
+    pct = arg_int(ctx, argc, argv, 0, 100);
+    if (pct < 0) pct = -1;
+    else if (pct > 100) pct = 100;
+    if (pb2_session_cmd(PB2_CMD_SET_VOLUME, pct, NULL) != 0) {
+        return mk_fail(ctx, "PLAYER_BUSY", "queue full");
+    }
+    return mk_ok(ctx);
+}
+
 /* installAmr removed per least-privilege audit */
 
 /*
@@ -698,6 +751,8 @@ static JSValue js_status(JSContext *ctx, JSValueConst this_val, int argc, JSValu
     mk_bool(ctx, "planeActive", st.planeActive, res);
     mk_bool(ctx, "pipelineAlive", st.pipelineAlive, res);
     mk_bool(ctx, "useWayland", pb2_session_use_wayland(), res);
+    mk_bool(ctx, "ended", pb2_session_eos() == 1, res);
+    mk_bool(ctx, "audioOnly", pb2_session_audio_only() == 1, res);
     /*
      * ==================== 【P1-8】兼容字段 ====================
      *
@@ -824,7 +879,7 @@ static JSValue js_status(JSContext *ctx, JSValueConst this_val, int argc, JSValu
      * PB2_MUTE 环境变量 > 默认静音。
      */
     mk_bool(ctx, "muted", pb2_mute_enabled(), res);
-    mk_str(ctx, "mutedBy", pb2_mute_reason(), res);
+    mk_str(ctx, "mutedBy", pb2_mute_reason_cached(), res);
     return res;
 }
 
@@ -1112,12 +1167,18 @@ static JSValue js_dm_clear(JSContext *ctx, JSValueConst this_val, int argc, JSVa
 }
 
 /* btStatus() —— 检测当前是否连接 A2DP 蓝牙耳机，返回 { ok:true, connected, pcm, mac }。 */
-static JSValue js_bt_status(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+static pthread_mutex_t g_bt_mu = PTHREAD_MUTEX_INITIALIZER;
+static int g_bt_probing = 0;
+static int g_bt_ok = 0;
+static long long g_bt_updated_ms = 0;
+static char g_bt_pcm[128] = "";
+static char g_bt_mac[32] = "";
+
+static void *bt_probe_thread(void *arg) {
     char pcm[128];
     char mac[32];
     int ok;
-    JSValue res;
-    (void)this_val; (void)argc; (void)argv;
+    (void)arg;
 
     pcm[0] = '\0';
     mac[0] = '\0';
@@ -1134,6 +1195,46 @@ static JSValue js_bt_status(JSContext *ctx, JSValueConst this_val, int argc, JSV
             mac[n] = '\0';
         }
     }
+    pthread_mutex_lock(&g_bt_mu);
+    g_bt_ok = (ok && mac[0] != '\0') ? 1 : 0;
+    snprintf(g_bt_pcm, sizeof(g_bt_pcm), "%s", pcm);
+    snprintf(g_bt_mac, sizeof(g_bt_mac), "%s", mac);
+    g_bt_updated_ms = pb2_now_ms();
+    g_bt_probing = 0;
+    pthread_mutex_unlock(&g_bt_mu);
+    return NULL;
+}
+
+static JSValue js_bt_status(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+    char pcm[128];
+    char mac[32];
+    int ok;
+    int needProbe = 0;
+    long long now = pb2_now_ms();
+    JSValue res;
+    (void)this_val; (void)argc; (void)argv;
+
+    pthread_mutex_lock(&g_bt_mu);
+    ok = g_bt_ok;
+    snprintf(pcm, sizeof(pcm), "%s", g_bt_pcm);
+    snprintf(mac, sizeof(mac), "%s", g_bt_mac);
+    if (!g_bt_probing && (g_bt_updated_ms == 0 || (now - g_bt_updated_ms) > 8000LL)) {
+        g_bt_probing = 1;
+        needProbe = 1;
+    }
+    pthread_mutex_unlock(&g_bt_mu);
+
+    if (needProbe) {
+        pthread_t th;
+        if (pthread_create(&th, NULL, bt_probe_thread, NULL) == 0) {
+            pthread_detach(th);
+        } else {
+            pthread_mutex_lock(&g_bt_mu);
+            g_bt_probing = 0;
+            pthread_mutex_unlock(&g_bt_mu);
+        }
+    }
+
     res = mk_ok(ctx);
     mk_bool(ctx, "connected", ok && mac[0] != '\0', res);
     mk_str(ctx, "pcm", pcm, res);
@@ -1156,6 +1257,7 @@ static JSValue js_bt_status(JSContext *ctx, JSValueConst this_val, int argc, JSV
     X("release", js_release, 0) \
     X("info", js_info, 0) \
     X("setSound", js_set_sound, 1) \
+    X("setVolume", js_set_volume, 1) \
     X("kmsProbe", js_kms_probe, 0) \
     X("logTail", js_log_tail, 1) \
     X("dmFeed", js_dm_feed, 1) \

@@ -131,7 +131,7 @@ export async function openVideo(ctx, item, opts) {
     rect: rects.physical,
     panelOffset: profile.panelXOffset,
     planeId: profile.planeId,
-    swScale: portrait ? (profile.swScale || 2) : profile.swScale,
+    swScale: profile.swScale,
     bufScale: profile.bufScale,
     cropX: 0,
     cropY: 0,
@@ -187,6 +187,101 @@ export async function openVideo(ctx, item, opts) {
       openArgs: openArgs
     }
   };
+}
+
+export async function openAudioBgm(ctx, opts) {
+  const o = typeof opts === 'string' ? { url: opts } : (opts || {});
+  const urlList = [];
+  if (Array.isArray(o.urls)) {
+    for (let i = 0; i < o.urls.length; i++) {
+      if (typeof o.urls[i] === 'string' && o.urls[i]) urlList.push(o.urls[i]);
+    }
+  }
+  if (typeof o.url === 'string' && o.url && urlList.indexOf(o.url) < 0) {
+    urlList.unshift(o.url);
+  }
+  if (urlList.length === 0) {
+    return { ok: false, stage: 'param', message: 'BGM 地址为空' };
+  }
+  if (cancelled(ctx)) return { ok: false, stage: 'cancel', message: '已取消' };
+  const startIdx = Math.max(0, Math.min(Number(o.urlIndex) || 0, urlList.length - 1));
+  const durationMs = Math.max(0, Math.floor(Number(o.durationMs) || 0));
+  const openArgs = {
+    input: urlList[startIdx],
+    input2: '',
+    startMs: Math.max(0, Math.floor(Number(o.startMs) || 0)),
+    durationMs: durationMs,
+    fps: 1,
+    audio: true,
+    video: false,
+    transpose: 0,
+    rect: { x: 0, y: 0, width: 0, height: 0 },
+    panelOffset: -1,
+    planeId: 0,
+    swScale: 0,
+    bufScale: 100,
+    cropX: 0,
+    cropY: 0,
+    logicalW: 0,
+    logicalH: 0,
+    audioDevice: typeof o.audioDevice === 'string' ? o.audioDevice : '',
+    userAgent: typeof o.userAgent === 'string' && o.userAgent ? o.userAgent : UA_DEFAULT,
+    referer: typeof o.referer === 'string' && o.referer ? o.referer : 'https://www.douyin.com/',
+    fpsCap: 0,
+    isLive: false
+  };
+
+  let openRes = null;
+  let usedUrl = openArgs.input;
+  const maxAttempts = Math.min(urlList.length, 3);
+  for (let i = 0; i < maxAttempts; i++) {
+    const idx = (startIdx + i) % urlList.length;
+    openArgs.input = urlList[idx];
+    usedUrl = urlList[idx];
+    if (i > 0 && cancelled(ctx)) return { ok: false, stage: 'cancel', message: '已取消' };
+    openRes = await ctx.player.openSession(openArgs);
+    if (openRes && openRes.ok === true) break;
+  }
+
+  if (!openRes || openRes.ok !== true) {
+    return {
+      ok: false,
+      stage: 'open',
+      code: openRes ? openRes.code : undefined,
+      message: (openRes && ((openRes.code || '') + ': ' + (openRes.error || ''))) || 'BGM 启动失败'
+    };
+  }
+
+  if (typeof o.volume === 'number' && isFinite(o.volume) && ctx.player && typeof ctx.player.setVolume === 'function') {
+    try {
+      await ctx.player.setVolume(o.volume);
+    } catch (e) { /* best-effort */ }
+  }
+
+  if (ctx.log) {
+    ctx.log('[douyin] openAudioBgm ok url=' + usedUrl.slice(0, 80));
+  }
+
+  return {
+    ok: true,
+    session: {
+      kind: 'audio',
+      live: false,
+      audioOnly: true,
+      url: usedUrl,
+      durationMs: durationMs,
+      rectPhysical: { x: 0, y: 0, width: 0, height: 0 },
+      openArgs: openArgs
+    }
+  };
+}
+
+export async function setVolume(ctx, pct) {
+  if (!ctx || !ctx.player || typeof ctx.player.setVolume !== 'function') {
+    return { ok: false, code: 'PLAYER_UNSUPPORTED' };
+  }
+  const r = await ctx.player.setVolume(pct);
+  return { ok: !!(r && r.ok !== false) };
 }
 
 export async function closeSession(ctx) {
@@ -291,6 +386,8 @@ export async function readStatus(ctx) {
     planeActive: raw.planeActive !== false,
     pipelineAlive: raw.pipelineAlive !== false,
     screenOff: isScreenOff(raw),
-    useWayland: !!raw.useWayland
+    useWayland: !!raw.useWayland,
+    ended: !!raw.ended,
+    audioOnly: !!raw.audioOnly
   };
 }

@@ -216,5 +216,7 @@ long long pb2_session_stall_ms(void);
  */
 int pb2_session_audio_dead(void);
 int pb2_session_audio_heals(void);
+int pb2_session_eos(void);
+int pb2_session_audio_only(void);
 
 #endif /* PENBILI_PB2_SESSION_H */

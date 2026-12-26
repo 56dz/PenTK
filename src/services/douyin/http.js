@@ -5,6 +5,111 @@ let _customTransport = null;
 let _dyhttpMod = null;
 let _dyhttpTried = false;
 
+// Shared single-timer scheduler for all in-flight HTTP & image cache jobs
+// (replaces per-request 80ms / per-image 40ms setInterval storms on QuickJS).
+const _pendingHttpJobs = [];
+const _pendingImgJobs = [];
+let _schedulerTimer = 0;
+const SCHEDULER_TICK_MS = 70;
+
+function _ensureScheduler() {
+  if (_schedulerTimer) return;
+  _schedulerTimer = setInterval(_tickScheduler, SCHEDULER_TICK_MS);
+}
+
+function _stopSchedulerIfIdle() {
+  if (_schedulerTimer && _pendingHttpJobs.length === 0 && _pendingImgJobs.length === 0) {
+    clearInterval(_schedulerTimer);
+    _schedulerTimer = 0;
+  }
+}
+
+function _tickScheduler() {
+  const now = Date.now();
+
+  for (let i = _pendingHttpJobs.length - 1; i >= 0; i--) {
+    const job = _pendingHttpJobs[i];
+    let r = null;
+    try {
+      r = job.mod.takeResult(job.id);
+    } catch (e) {
+      _pendingHttpJobs.splice(i, 1);
+      job.reject(new Error('DYHTTP_TAKE_FAIL: ' + ((e && e.message) || e)));
+      continue;
+    }
+    if (r === null || r === undefined) {
+      if (now - job.t0 > job.timeoutMs + 3000) {
+        _pendingHttpJobs.splice(i, 1);
+        if (typeof job.mod.cancel === 'function') {
+          try { job.mod.cancel(job.id); } catch (e) { /* ignore */ }
+        }
+        job.reject(new Error('DYHTTP_TIMEOUT: 请求超时(' + job.timeoutMs + 'ms)'));
+      }
+      continue;
+    }
+    _pendingHttpJobs.splice(i, 1);
+    if (r.insecure) {
+      job.reject(new Error('CERT_VERIFY_FAILED: 拒绝不安全 TLS 连接，请检查设备时间与网络'));
+      continue;
+    }
+    if (r.error && !r.status) {
+      if (String(r.error).indexOf('CERT_VERIFY_FAILED') === 0) {
+        job.reject(new Error('CERT_VERIFY_FAILED: 证书校验失败，请检查词典笔系统时间与网络'));
+        continue;
+      }
+      job.reject(new Error('DYHTTP_NET: ' + r.error));
+      continue;
+    }
+    const parsed = parseRawHeaders(r.headers);
+    let buf = null;
+    if (job.binaryResp && r.buf) {
+      buf = r.buf instanceof Uint8Array ? r.buf : new Uint8Array(r.buf);
+    }
+    job.resolve({
+      status: Number(r.status) || 0,
+      headersMap: parsed.headersMap,
+      setCookies: parsed.setCookies,
+      body: typeof r.body === 'string' ? r.body : '',
+      buf: buf,
+      error: r.error || null
+    });
+  }
+
+  for (let i = _pendingImgJobs.length - 1; i >= 0; i--) {
+    const job = _pendingImgJobs[i];
+    let r = null;
+    try {
+      r = job.mod.takeCacheImage(job.id);
+    } catch (e) {
+      _pendingImgJobs.splice(i, 1);
+      job.resolve('');
+      continue;
+    }
+    if (r === null || r === undefined) {
+      if (now - job.t0 > 12000) {
+        _pendingImgJobs.splice(i, 1);
+        if (typeof job.mod.cancelCacheImage === 'function') {
+          try { job.mod.cancelCacheImage(job.id); } catch (e) { /* ignore */ }
+        }
+        job.resolve('');
+      }
+      continue;
+    }
+    _pendingImgJobs.splice(i, 1);
+    if (r && r.ok && r.path) {
+      const fileUri = String(r.path).indexOf('file://') === 0
+        ? String(r.path)
+        : ('file://' + r.path);
+      _putImgCache(job.safeKey, fileUri);
+      job.resolve(fileUri);
+    } else {
+      job.resolve('');
+    }
+  }
+
+  _stopSchedulerIfIdle();
+}
+
 export function setHttpTransport(fn) {
   _customTransport = typeof fn === 'function' ? fn : null;
 }
@@ -86,10 +191,11 @@ export async function dyHttpRequest(req) {
   const headers = (req && req.headers) || {};
   const timeoutMs = (req && req.timeoutMs) || 20000;
   const binaryResp = !!(req && req.binaryResp);
+  const discardBody = !!(req && req.discardBody);
   const body = req && req.body !== undefined ? req.body : null;
 
   if (_customTransport) {
-    return _customTransport({ method, url, headers, body, timeoutMs, binaryResp });
+    return _customTransport({ method, url, headers, body, timeoutMs, binaryResp, discardBody });
   }
 
   const mod = await loadDyHttp();
@@ -100,7 +206,11 @@ export async function dyHttpRequest(req) {
   let sendBody = null;
   if (method !== 'GET' && method !== 'HEAD' && body !== null && body !== undefined) {
     if (body instanceof Uint8Array) {
-      sendBody = body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength);
+      if (body.byteOffset === 0 && body.byteLength === body.buffer.byteLength) {
+        sendBody = body.buffer;
+      } else {
+        sendBody = body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength);
+      }
     } else if (typeof ArrayBuffer !== 'undefined' && body instanceof ArrayBuffer) {
       sendBody = body;
     } else {
@@ -108,59 +218,30 @@ export async function dyHttpRequest(req) {
     }
   }
 
-  const id = mod.startRequest(method, url, headersToLines(headers), sendBody, timeoutMs, binaryResp ? 1 : 0);
+  const id = mod.startRequest(
+    method,
+    url,
+    headersToLines(headers),
+    sendBody,
+    timeoutMs,
+    binaryResp ? 1 : 0,
+    discardBody ? 1 : 0
+  );
   if (!id || id <= 0) {
     throw new Error('DYHTTP_START_FAIL: 请求启动失败');
   }
 
-  const t0 = Date.now();
   return new Promise(function (resolve, reject) {
-    const timer = setInterval(function () {
-      let r = null;
-      try {
-        r = mod.takeResult(id);
-      } catch (e) {
-        clearInterval(timer);
-        reject(new Error('DYHTTP_TAKE_FAIL: ' + ((e && e.message) || e)));
-        return;
-      }
-      if (r === null || r === undefined) {
-        if (Date.now() - t0 > timeoutMs + 3000) {
-          clearInterval(timer);
-          if (typeof mod.cancel === 'function') {
-            try { mod.cancel(id); } catch (e) { /* ignore */ }
-          }
-          reject(new Error('DYHTTP_TIMEOUT: 请求超时(' + timeoutMs + 'ms)'));
-        }
-        return;
-      }
-      clearInterval(timer);
-      if (r.insecure) {
-        reject(new Error('CERT_VERIFY_FAILED: 拒绝不安全 TLS 连接，请检查设备时间与网络'));
-        return;
-      }
-      if (r.error && !r.status) {
-        if (String(r.error).indexOf('CERT_VERIFY_FAILED') === 0) {
-          reject(new Error('CERT_VERIFY_FAILED: 证书校验失败，请检查词典笔系统时间与网络'));
-          return;
-        }
-        reject(new Error('DYHTTP_NET: ' + r.error));
-        return;
-      }
-      const parsed = parseRawHeaders(r.headers);
-      let buf = null;
-      if (binaryResp && r.buf) {
-        buf = r.buf instanceof Uint8Array ? r.buf : new Uint8Array(r.buf);
-      }
-      resolve({
-        status: Number(r.status) || 0,
-        headersMap: parsed.headersMap,
-        setCookies: parsed.setCookies,
-        body: typeof r.body === 'string' ? r.body : (buf ? '' : ''),
-        buf: buf,
-        error: r.error || null
-      });
-    }, 80);
+    _pendingHttpJobs.push({
+      mod: mod,
+      id: id,
+      t0: Date.now(),
+      timeoutMs: timeoutMs,
+      binaryResp: binaryResp,
+      resolve: resolve,
+      reject: reject
+    });
+    _ensureScheduler();
   });
 }
 
@@ -188,10 +269,119 @@ export async function cleanupQrFiles() {
 
 export async function cancelAllDyHttp() {
   const mod = await loadDyHttp();
+  while (_pendingHttpJobs.length > 0) {
+    const job = _pendingHttpJobs.pop();
+    try { job.reject(new Error('DYHTTP_CANCELLED')); } catch (e) { /* ignore */ }
+  }
+  _stopSchedulerIfIdle();
   if (!mod || typeof mod.cancelAll !== 'function') return;
   try {
     mod.cancelAll();
   } catch (e) { /* ignore */ }
+}
+
+const _imgCacheMap = {};
+const _imgCacheOrder = [];
+const IMG_CACHE_MEM_CAP = 80;
+const _imgPendingMap = {};
+let _customImageCacher = null;
+
+function _putImgCache(safeKey, uri) {
+  if (!safeKey || !uri) return;
+  if (!_imgCacheMap[safeKey]) {
+    _imgCacheOrder.push(safeKey);
+    while (_imgCacheOrder.length > IMG_CACHE_MEM_CAP) {
+      const oldest = _imgCacheOrder.shift();
+      if (oldest) delete _imgCacheMap[oldest];
+    }
+  }
+  _imgCacheMap[safeKey] = uri;
+}
+
+function sanitizeCacheKey(cacheKey) {
+  return String(cacheKey || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
+}
+
+export function setImageCacher(fn) {
+  _customImageCacher = typeof fn === 'function' ? fn : null;
+}
+
+export function getCachedImagePath(cacheKey) {
+  if (!cacheKey) return '';
+  const safeKey = sanitizeCacheKey(cacheKey);
+  if (!safeKey) return '';
+  return _imgCacheMap[safeKey] || '';
+}
+
+export function clearImageMemoryCache() {
+  const ckeys = Object.keys(_imgCacheMap);
+  for (let i = 0; i < ckeys.length; i++) delete _imgCacheMap[ckeys[i]];
+  _imgCacheOrder.length = 0;
+  const pkeys = Object.keys(_imgPendingMap);
+  for (let i = 0; i < pkeys.length; i++) delete _imgPendingMap[pkeys[i]];
+}
+
+export function cacheRemoteImage(url, cacheKey) {
+  const u = String(url || '').trim();
+  if (!u || !cacheKey) return Promise.resolve('');
+  const safeKey = sanitizeCacheKey(cacheKey);
+  if (!safeKey) return Promise.resolve('');
+  if (_imgCacheMap[safeKey]) {
+    return Promise.resolve(_imgCacheMap[safeKey]);
+  }
+  if (_imgPendingMap[safeKey]) {
+    return _imgPendingMap[safeKey];
+  }
+
+  const promise = (async function () {
+    try {
+      if (_customImageCacher) {
+        const customRes = await _customImageCacher(u, safeKey);
+        if (typeof customRes === 'string' && customRes) {
+          _putImgCache(safeKey, customRes);
+          return customRes;
+        }
+        if (customRes && customRes.ok && customRes.path) {
+          const p = String(customRes.path).indexOf('file://') === 0
+            ? String(customRes.path)
+            : ('file://' + customRes.path);
+          _putImgCache(safeKey, p);
+          return p;
+        }
+        return '';
+      }
+
+      const mod = await loadDyHttp();
+      if (!mod || typeof mod.startCacheImage !== 'function' || typeof mod.takeCacheImage !== 'function') {
+        return '';
+      }
+
+      const id = mod.startCacheImage(u, safeKey);
+      if (!id || id <= 0) {
+        return '';
+      }
+
+      return await new Promise(function (resolve) {
+        _pendingImgJobs.push({
+          mod: mod,
+          id: id,
+          safeKey: safeKey,
+          t0: Date.now(),
+          resolve: resolve
+        });
+        _ensureScheduler();
+      });
+    } catch (e) {
+      return '';
+    } finally {
+      if (_imgPendingMap[safeKey] === promise) {
+        delete _imgPendingMap[safeKey];
+      }
+    }
+  })();
+
+  _imgPendingMap[safeKey] = promise;
+  return promise;
 }
 
 export { utf8Decode };

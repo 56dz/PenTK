@@ -51,7 +51,7 @@ export function buildLayout(width, height) {
   const videoBoxDrawer = { x: drawerVideoX, y: 0, width: drawerVideoW, height: H };
   const videoBoxFull = { x: 0, y: 0, width: W, height: H };
 
-  // Portrait 90° vertical grip (optional future toggle)
+  // Portrait 90° vertical grip (legacy compact geometry kept for backward compatibility)
   const pW = H;
   const pH = W;
   const pTopH = clamp(round((54 * pH) / BASE.width), 46, 62) & ~1;
@@ -60,6 +60,27 @@ export function buildLayout(width, height) {
   const pVideoH = clamp(pVideoIdeal, 240, Math.max(240, pH - pTopH - pBottomMin)) & ~1;
   const pBottomH = Math.max(180, pH - pTopH - pVideoH);
   const pVideoX = pBottomH;
+
+  // Full Portrait Mode UI geometry (266x960 on X6 Pro, 280x936 on X7 Pro).
+  // ALL slot heights are forced even (& ~1) so rotate(90deg) has zero 0.5px subpixel offset.
+  // Logical flex-row order (left -> right): [Bottom Area / Sheet] | [Video Hole] | [Top Bar].
+  const ptTopH = 52 & ~1;
+  const ptNavH = 54 & ~1;
+  const ptBodyH = Math.max(120, pH - ptTopH - ptNavH) & ~1;
+  const ptInfoH = 104 & ~1;
+  const ptBottomH = (ptNavH + ptInfoH) & ~1;
+  const ptVideoH = Math.max(120, pH - ptTopH - ptInfoH - ptNavH) & ~1;
+  const ptFloatBarH = 46 & ~1;
+  const ptVideoBox = { x: ptNavH + ptInfoH, y: 0, width: ptVideoH, height: H };
+  const ptSheetH = clamp(560, 240, Math.max(240, pH - ptTopH - 160)) & ~1;
+  const ptSheetVideoH = Math.max(120, pH - ptTopH - ptSheetH) & ~1;
+  const ptVideoBoxSheet = { x: ptSheetH, y: 0, width: ptSheetVideoH, height: H };
+  const ptVideoBoxFull = { x: 0, y: 0, width: W, height: H };
+  const ptGridPad = 8;
+  const ptGridGap = 8;
+  const ptGridCardW = Math.max(80, Math.floor((pW - ptGridPad * 2 - ptGridGap - 2) / 2));
+  const ptGridThumbH = Math.max(100, round(ptGridCardW * 1.35));
+  const ptSeekTrackW = Math.max(120, pW - 24);
 
   // Private message 2-pane
   const msgListW = clamp(round(contentW * 0.30), 190, 280);
@@ -135,6 +156,27 @@ export function buildLayout(width, height) {
       bottomH: pBottomH,
       videoX: pVideoX,
       seekTrackW: Math.max(80, pW - 96)
+    },
+    portrait: {
+      pW: pW,
+      pH: pH,
+      topH: ptTopH,
+      navH: ptNavH,
+      bodyH: ptBodyH,
+      infoH: ptInfoH,
+      bottomH: ptBottomH,
+      videoH: ptVideoH,
+      floatBarH: ptFloatBarH,
+      videoBox: ptVideoBox,
+      sheetH: ptSheetH,
+      sheetVideoH: ptSheetVideoH,
+      videoBoxSheet: ptVideoBoxSheet,
+      videoBoxFull: ptVideoBoxFull,
+      gridPad: ptGridPad,
+      gridGap: ptGridGap,
+      gridCardW: ptGridCardW,
+      gridThumbH: ptGridThumbH,
+      seekTrackW: ptSeekTrackW
     }
   };
 }
@@ -154,6 +196,17 @@ export function layoutFor(width, height) {
 export function layoutStyles(L) {
   const px = function (n) { return round(n) + 'px'; };
   const D = L.douyin;
+  const P = L.portrait;
+  // Rotate a portrait (pW x slotH) container 90deg CW inside a logical (slotH x H) horizontal slot.
+  const rotBox = function (pW, slotH) {
+    const tx = round((slotH - pW) / 2);
+    const ty = round((pW - slotH) / 2);
+    return {
+      width: px(pW),
+      height: px(slotH),
+      transform: 'translate(' + tx + 'px, ' + ty + 'px) rotate(90deg)'
+    };
+  };
   return {
     num: {
       width: L.width,
@@ -170,7 +223,10 @@ export function layoutStyles(L) {
     boxes: {
       wide: D.videoBoxWide,
       drawer: D.videoBoxDrawer,
-      full: D.videoBoxFull
+      full: D.videoBoxFull,
+      ptMain: P.videoBox,
+      ptSheet: P.videoBoxSheet,
+      ptFull: P.videoBoxFull
     },
     page: { width: px(L.width), height: px(L.height) },
     rail: { width: px(L.nav), height: px(L.height) },
@@ -208,6 +264,27 @@ export function layoutStyles(L) {
     drawer: { width: px(D.drawerW), height: px(L.height) },
     playFull: { width: px(L.width), height: px(L.height) },
     immersiveVideoFull: { width: px(L.width), height: px(D.stageH) },
-    immersiveVideoBar: { width: px(L.width), height: px(D.stageHBar) }
+    immersiveVideoBar: { width: px(L.width), height: px(D.stageHBar) },
+    // Portrait Mode rotated slot styles (90deg CW inside logical W x H canvas)
+    pt: {
+      ptFullCanvas: rotBox(P.pW, P.pH),
+      ptTopSlot: { width: px(P.topH), height: px(L.height) },
+      ptTopInner: rotBox(P.pW, P.topH),
+      ptVideoSlot: { width: px(P.videoH), height: px(L.height) },
+      ptVideoOverlayInner: rotBox(P.pW, P.videoH),
+      ptBottomSlot: { width: px(P.bottomH), height: px(L.height) },
+      ptBottomInner: rotBox(P.pW, P.bottomH),
+      ptSheetSlot: { width: px(P.sheetH), height: px(L.height) },
+      ptSheetInner: rotBox(P.pW, P.sheetH),
+      ptSheetVideoSlot: { width: px(P.sheetVideoH), height: px(L.height) },
+      ptSheetVideoOverlayInner: rotBox(P.pW, P.sheetVideoH),
+      ptBody: { width: px(P.pW), height: px(P.bodyH) },
+      ptNavBar: { width: px(P.pW), height: px(P.navH) },
+      ptInfoStrip: { width: px(P.pW), height: px(P.infoH) },
+      ptFloatBar: { width: px(P.pW), height: px(P.floatBarH) },
+      ptGridCard: { width: px(P.gridCardW) },
+      ptGridThumb: { width: px(P.gridCardW), height: px(P.gridThumbH) },
+      ptSeekTrack: { width: px(P.seekTrackW) }
+    }
   };
 }

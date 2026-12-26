@@ -113,6 +113,8 @@ typedef enum {
     PB2_CMD_ZOOM = 17,
     /* 【3.6.7】可见带：UI 实际占用列（带内坐标，native 加 panel_x_offset），供 ZOOM 裁 dest */
     PB2_CMD_ZOOM_VIEW = 18,
+    /* 运行时调整播放器会话音量倍率（i64 = 0..100；-1 = 恢复 100%） */
+    PB2_CMD_SET_VOLUME = 19,
     PB2_CMD_QUIT = 10
 } pb2_cmd_type_t;
 

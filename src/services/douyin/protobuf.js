@@ -18,11 +18,50 @@ function divMod128(decStr) {
 }
 
 // Convert unsigned 64-bit value (decimal string or number) to base-128 varint bytes
+function isAllDigits(s) {
+  if (!s || s.length === 0) return false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 48 || c > 57) return false;
+  }
+  return true;
+}
+
+function stripLeadingZeros(s) {
+  let i = 0;
+  const last = s.length - 1;
+  while (i < last && s.charCodeAt(i) === 48) i++;
+  return i > 0 ? s.slice(i) : s;
+}
+
 export function varintEncodeStr(val) {
+  if (typeof val === 'number') {
+    let n = Math.floor(val || 0);
+    if (!isFinite(n) || n <= 0) return new Uint8Array([0]);
+    if (n <= 0x1fffffffffffff) {
+      const out = [];
+      while (n >= 128) {
+        out.push((n % 128) | 0x80);
+        n = Math.floor(n / 128);
+      }
+      out.push(n);
+      return new Uint8Array(out);
+    }
+  }
   let s = typeof val === 'string' ? val.trim() : String(Math.floor(Number(val) || 0));
-  if (!/^\d+$/.test(s)) s = '0';
-  s = s.replace(/^0+(?=\d)/, '');
+  if (!isAllDigits(s)) s = '0';
+  s = stripLeadingZeros(s);
   if (s === '0') return new Uint8Array([0]);
+  if (s.length <= 15) {
+    let n = Number(s);
+    const out = [];
+    while (n >= 128) {
+      out.push((n % 128) | 0x80);
+      n = Math.floor(n / 128);
+    }
+    out.push(n);
+    return new Uint8Array(out);
+  }
   const out = [];
   let guard = 0;
   while (s !== '0' && guard < 12) {
@@ -47,32 +86,61 @@ function mulAddDec(decStr, mult, add) {
     out = String(carry % 10) + out;
     carry = Math.floor(carry / 10);
   }
-  return out.replace(/^0+(?=\d)/, '') || '0';
+  return stripLeadingZeros(out) || '0';
 }
 
 // Decode varint at offset into { str: exactDecimalStr, num: safeNumber, next: offset }
+// Fast-paths values <= 7 bytes (<= 49 bits, exact in IEEE-754 double) without decimal string math.
 export function readVarintPair(u8, offset) {
-  const bytes = [];
   let i = offset;
+  let b0 = 0;
+  if (i >= u8.length) throw new Error('varint truncated');
+  b0 = u8[i++];
+  if (!(b0 & 0x80)) {
+    return { str: String(b0), num: b0, next: i };
+  }
+  let num = b0 & 0x7f;
+  let mult = 128;
+  let count = 1;
+  let bytes = null;
   while (i < u8.length) {
     const b = u8[i++];
-    bytes.push(b & 0x7f);
-    if (!(b & 0x80)) {
-      let dec = '0';
-      let num = 0;
-      for (let k = bytes.length - 1; k >= 0; k--) {
-        dec = mulAddDec(dec, 128, bytes[k]);
-        num = num * 128 + bytes[k];
+    const low = b & 0x7f;
+    count++;
+    if (count <= 7) {
+      num += low * mult;
+      mult *= 128;
+      if (!(b & 0x80)) {
+        return { str: String(num), num: num, next: i };
       }
-      return { str: dec, num: num, next: i };
+    } else {
+      if (!bytes) {
+        bytes = [];
+        for (let p = offset; p < i - 1; p++) bytes.push(u8[p] & 0x7f);
+      }
+      bytes.push(low);
+      if (!(b & 0x80)) {
+        let dec = '0';
+        let fullNum = 0;
+        for (let k = bytes.length - 1; k >= 0; k--) {
+          dec = mulAddDec(dec, 128, bytes[k]);
+          fullNum = fullNum * 128 + bytes[k];
+        }
+        return { str: dec, num: fullNum, next: i };
+      }
+      if (count >= 10) throw new Error('varint overflow');
     }
-    if (bytes.length >= 10) throw new Error('varint overflow');
   }
   throw new Error('varint truncated');
 }
 
+const _tagCache = {};
 function makeTag(field, wire) {
-  return varintEncodeStr(String(field * 8 + wire));
+  const key = field * 8 + wire;
+  if (key < 512 && _tagCache[key]) return _tagCache[key];
+  const b = varintEncodeStr(key);
+  if (key < 512) _tagCache[key] = b;
+  return b;
 }
 
 export function pbInt(field, value, always) {
@@ -101,8 +169,35 @@ function headerEntry(k, v) {
   return concatBytes([pbStr(1, k), pbStr(2, String(v))]);
 }
 
-export function buildImEnvelope(command, inboxType, bodyBytes, userAgent, extraHeaders) {
+// Exact unsigned 64-bit decimal string comparison (QuickJS-safe, no BigInt, zero regex).
+export function compareDecStr(a, b) {
+  const ra = String(a == null ? '0' : a).trim();
+  const rb = String(b == null ? '0' : b).trim();
+  if (!isAllDigits(ra) || !isAllDigits(rb)) return 0;
+  const sa = stripLeadingZeros(ra);
+  const sb = stripLeadingZeros(rb);
+  if (sa.length !== sb.length) return sa.length > sb.length ? 1 : -1;
+  return sa === sb ? 0 : (sa > sb ? 1 : -1);
+}
+
+// Parse protobuf map<string, string> repeated submessages { 1: key, 2: value }
+export function parsePbStringMap(entries) {
+  const map = {};
+  const list = asList(entries);
+  for (let i = 0; i < list.length; i++) {
+    const raw = list[i];
+    if (!(raw instanceof Uint8Array)) continue;
+    const kv = parseProto(raw);
+    const k = strField(firstField(kv, 1, ''));
+    if (!k) continue;
+    map[k] = strField(firstField(kv, 2, ''));
+  }
+  return map;
+}
+
+export function buildImEnvelope(command, inboxType, bodyBytes, userAgent, extraHeaders, bodyField) {
   const ua = userAgent || UA_DEFAULT;
+  const reqBodyField = bodyField !== undefined && bodyField !== null ? bodyField : command;
   const headers = [
     ['session_aid', APP_ID], ['session_did', '0'], ['app_name', 'douyin_pc'], ['priority_region', 'cn'],
     ['user_agent', ua], ['cookie_enabled', 'true'], ['browser_language', 'zh-CN'], ['browser_platform', 'Win32'],
@@ -124,7 +219,7 @@ export function buildImEnvelope(command, inboxType, bodyBytes, userAgent, extraH
     pbInt(5, 3, true),
     pbInt(6, inboxType, true),
     pbStr(7, '', true),
-    pbBytes(8, pbBytes(command, bodyBytes), true),
+    pbBytes(8, pbBytes(reqBodyField, bodyBytes), true),
     pbStr(9, '0'),
     pbStr(11, 'douyin_pc'),
     pbStr(14, '0')
@@ -222,7 +317,9 @@ export function parseImResponse(buf, command) {
 export function parseOneMessage(raw) {
   const m = parseProto(raw);
   let content = strField(firstField(m, 8, ''));
-  try { content = JSON.parse(content); } catch (e) { /* keep text */ }
+  if (content && (content.charCodeAt(0) === 123 || content.charCodeAt(0) === 91)) {
+    try { content = JSON.parse(content); } catch (e) { /* keep text */ }
+  }
   return {
     conversationId: strField(firstField(m, 1, '')),
     conversationType: numField(m[2]),

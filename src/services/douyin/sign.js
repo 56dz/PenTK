@@ -141,6 +141,30 @@ function browserName(ua) {
 }
 
 let abCounter = 2;
+const _uaDigestCache = {};
+let _uaDigestKeys = 0;
+let _emptyBodyH2 = null;
+
+function getEmptyBodyH2() {
+  if (!_emptyBodyH2) _emptyBodyH2 = sm3(sm3(utf8Encode(AB_SALT)));
+  return _emptyBodyH2;
+}
+
+function getUaDigest(ua, v129, v14) {
+  const uaTrim = ua.trim();
+  const ck = uaTrim + '|' + v129 + '|' + v14;
+  if (_uaDigestCache[ck]) return _uaDigestCache[ck];
+  const uaKey = [Math.floor(v129 / 256), v129 % 256, v14 % 256];
+  const uaCodes = new Array(uaTrim.length);
+  for (let i = 0; i < uaTrim.length; i++) uaCodes[i] = uaTrim.charCodeAt(i);
+  const uaCipherOrd = rc4Variant(uaKey, uaCodes);
+  const digest = sm3(utf8Encode(b64Custom(uaCipherOrd, ALPHABET_S3)));
+  if (_uaDigestKeys < 16) {
+    _uaDigestCache[ck] = digest;
+    _uaDigestKeys++;
+  }
+  return digest;
+}
 
 export function generateABogus(query, body, userAgent, host, opts) {
   abCounter++;
@@ -162,13 +186,9 @@ export function generateABogus(query, body, userAgent, host, opts) {
   L[12] = 3;
   L[14] = t;
   const h1 = sm3(sm3(utf8Encode(String(query || '') + AB_SALT)));
-  const h2 = sm3(sm3(utf8Encode(String(body == null ? '' : body) + AB_SALT)));
-  const uaKey = [Math.floor(v129 / 256), v129 % 256, v14 % 256];
-  const uaTrim = ua.trim();
-  const uaCodes = [];
-  for (let i = 0; i < uaTrim.length; i++) uaCodes.push(uaTrim.charCodeAt(i));
-  const uaCipherOrd = rc4Variant(uaKey, uaCodes);
-  const hUa = sm3(utf8Encode(b64Custom(uaCipherOrd, ALPHABET_S3)));
+  const bodyStr = body == null ? '' : String(body);
+  const h2 = bodyStr === '' ? getEmptyBodyH2() : sm3(sm3(utf8Encode(bodyStr + AB_SALT)));
+  const hUa = getUaDigest(ua, v129, v14);
 
   L[23] = [3, 82];
   L[24] = 41;

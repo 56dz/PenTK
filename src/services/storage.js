@@ -114,8 +114,48 @@ export function setString(key, value) {
   return rawSet(key, String(value == null ? '' : value));
 }
 
+let _cookieDebounceTimer = 0;
+let _pendingCookieMap = null;
+let _lastSavedCookieJson = '';
+
 export function saveCookies(cookieMap) {
-  return setJson(KEYS.session, { version: 1, updatedAt: Date.now(), cookies: cookieMap || {} });
+  if (_cookieDebounceTimer) {
+    clearTimeout(_cookieDebounceTimer);
+    _cookieDebounceTimer = 0;
+  }
+  _pendingCookieMap = null;
+  const map = cookieMap || {};
+  _lastSavedCookieJson = JSON.stringify(map);
+  return setJson(KEYS.session, { version: 1, updatedAt: Date.now(), cookies: map });
+}
+
+export function saveCookiesDebounced(cookieMap, delayMs) {
+  const map = cookieMap || {};
+  const serialized = JSON.stringify(map);
+  if (serialized === _lastSavedCookieJson) return;
+  _pendingCookieMap = map;
+  if (_cookieDebounceTimer) clearTimeout(_cookieDebounceTimer);
+  _cookieDebounceTimer = setTimeout(function () {
+    _cookieDebounceTimer = 0;
+    const toSave = _pendingCookieMap;
+    _pendingCookieMap = null;
+    if (!toSave) return;
+    const s = JSON.stringify(toSave);
+    if (s === _lastSavedCookieJson) return;
+    _lastSavedCookieJson = s;
+    setJson(KEYS.session, { version: 1, updatedAt: Date.now(), cookies: toSave });
+  }, delayMs || 2500);
+}
+
+export function flushPendingCookies() {
+  if (_cookieDebounceTimer) {
+    clearTimeout(_cookieDebounceTimer);
+    _cookieDebounceTimer = 0;
+  }
+  if (!_pendingCookieMap) return Promise.resolve();
+  const toSave = _pendingCookieMap;
+  _pendingCookieMap = null;
+  return saveCookies(toSave);
 }
 
 export async function loadCookies() {

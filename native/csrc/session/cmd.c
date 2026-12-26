@@ -103,6 +103,11 @@ const char *pb2_mute_reason(void) {
     return g_mute_source;
 }
 
+const char *pb2_mute_reason_cached(void) {
+    if (g_mute_state < 0) pb2_mute_reload();
+    return g_mute_source;
+}
+
 /*
  * 最小环境变量表。
  *

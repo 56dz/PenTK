@@ -40,6 +40,7 @@ int pb2_run(char *const argv[], char *out, int out_cap, int timeout_ms);
 int pb2_mute_reload(void);
 int pb2_mute_enabled(void);
 const char *pb2_mute_reason(void);
+const char *pb2_mute_reason_cached(void);
 
 /*
  * 确保输出通路可用 —— **绝不改变音量**。

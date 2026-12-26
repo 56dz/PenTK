@@ -308,6 +308,11 @@ typedef struct {
     int buf_w;
     int buf_h;
     _Atomic int zoom_meta_on;
+    _Atomic int req_has_audio;
+    _Atomic int req_has_video;
+    _Atomic int req_has_input2;
+    _Atomic int abranch_atomic;
+    _Atomic int flvdemux_cached; /* 0=未探测, 1=无, 2=有 */
     _Atomic uint64_t zoom_crop_packed;
     int zv_x;
     int zv_y;
@@ -335,7 +340,8 @@ typedef struct {
      * 所以用这个标志把「OPEN 等首帧」和「seek 等首帧」区分开。
      */
     int late_grace_armed;
-    GstElement *asink;      /* 音频分支的 alsasink */
+    GstElement *asink;      /* 音频分支的 alsasink（或分支 bin） */
+    int asink_owned;        /* 1 = asink 是我们拿到的新引用，teardown 必须 unref */
     /*
      * 音频输出设备名。空串 = 走 ALSA 默认（pcm.!default -> speaker -> hw:1,0）。
      * 蓝牙耳机连上时是 "bluealsa:DEV=<MAC>,PROFILE=a2dp"。
@@ -351,8 +357,10 @@ typedef struct {
      * 我们的做法：读 sys_config 的 spk_volume / bt_volume 映射到 volume 属性。
      */
     GstElement *vvol;       /* 音频分支里的 volume 元素 */
-    int vol_pct;            /* 当前应用音量 0..100 */
-    int vol_applied;        /* 已下发到 vvol 的值（-1 = 未下发） */
+    int vol_pct;            /* 当前系统/路由音量 0..100 */
+    int vol_applied;        /* 已下发到 vvol 的有效百分比（-1 = 未下发） */
+    int vol_scale_pct;      /* 会话级音量倍率 0..100（默认 100；由 setVolume 控制） */
+    int vol_scale_applied;  /* 上次已下发的倍率（-1 = 未下发） */
     long long vol_check_ms; /* 上次复查系统音量的时间（节流） */
     long long bt_check_ms;  /* 上次探测蓝牙路由的时间（独立节流，见下） */
     /*
@@ -433,6 +441,9 @@ typedef struct {
     int wl_w;
     int wl_h;
     int direct_http;
+    int audio_only_fixed;   /* 1 = 纯音频直连固定管线（souphttpsrc ! mpegaudioparse ! mpg123audiodec ! ... ! alsasink） */
+    int bgm_loop;           /* 1 = 纯音频直连 EOS 自动 seek(0) 循环 */
+    long long last_loop_ms; /* 上次自动循环时间戳（防紧循环） */
     /* 设备自适应：面板列偏移与 kmssink plane-id（见 session.h 的字段注释） */
     int panel_x_offset;
     int kms_plane_id;
@@ -2445,6 +2456,12 @@ static void on_pad_added_locked(GstElement *el, GstPad *pad, void *data) {
                      "queue max-size-buffers=200 max-size-bytes=0 max-size-time=0 ! ac3parse ! a52dec ! audioconvert ! "
                      "audioresample ! audio/x-raw,rate=48000,channels=2 ! volume name=vvol ! "
                      "%s", asink_arg);
+        } else if (strstr(cn, "x-raw")) {
+            /* decodebin 输出的裸 PCM：直接进转换 + 音量 + alsasink，不再套第二层 decodebin */
+            snprintf(desc, sizeof(desc),
+                     "queue max-size-buffers=200 max-size-bytes=0 max-size-time=0 ! audioconvert ! "
+                     "audioresample ! audio/x-raw,rate=48000,channels=2 ! volume name=vvol ! "
+                     "%s", asink_arg);
         } else {
             /* 未知音频编码：只要有 parser 就走通用链路，失败也只是没声音 */
             pb2_logf("pad-added: audio caps %s, trying generic chain", cn);
@@ -2591,6 +2608,7 @@ static void on_pad_added_locked(GstElement *el, GstPad *pad, void *data) {
          */
         g_w.vvol = gst_bin_get_by_name((GstBin *)bin, "vvol");
         g_w.vol_applied = -1;
+    g_w.vol_scale_applied = -1;
         if (g_w.vvol) {
             /*
              * 【蓝牙路由：采纳耳机自己的 AVRCP，绝不回写】
@@ -2619,6 +2637,7 @@ static void on_pad_added_locked(GstElement *el, GstPad *pad, void *data) {
         }
         /* 【P0-4】同上 */
         g_w.abranch = 1;
+        atomic_store_explicit(&g_w.abranch_atomic, 1, memory_order_relaxed);
         pb2_stats_patch_audio(&g_w.stats, 1, 0);
         pb2_logf("audio branch ready (probe attached) dev=%s vol=%d%%",
                  g_w.adev[0] ? g_w.adev : "(default speaker)", g_w.vol_pct);
@@ -2700,29 +2719,34 @@ static void apply_bt_avrcp_volume(void) {
 }
 
 static void apply_volume_now(void) {
+    int scale;
     if (!g_w.vvol) return;
+    scale = (g_w.vol_scale_pct >= 0 && g_w.vol_scale_pct <= 100) ? g_w.vol_scale_pct : 100;
 
     /*
-     * 【蓝牙路由：软件增益固定 1.0，音量全部交给 AVRCP】
-     *
-     * AVRCP 是耳机硬件音量，和软件增益是**串联**的：听感 = gain × AVRCP。
-     * 两边都设 76% 就是 58%，都设 20% 就是 4%（几乎没声音）。
-     * 所以蓝牙下软件增益必须保持 1.0，由 apply_bt_avrcp_volume()
-     * 把系统滑杆值镜像到 AVRCP。扬声器路由没有这个问题（只有一级）。
+     * 【蓝牙路由：默认软件增益 1.0，音量交给 AVRCP；仅当 JS 显式 setVolume(<100) 时按倍率衰减】
      */
     if (g_w.bt_present && g_w.adev[0]) {
-        if (g_w.vol_applied == 100) return;
-        g_object_set(g_w.vvol, "volume", 1.0, NULL);
-        g_w.vol_applied = 100;
-        pb2_logf("audio: volume slider %d%% -> bt: software gain kept 1.000 (AVRCP handles it)",
-                 g_w.vol_pct);
+        if (g_w.vol_applied == scale && g_w.vol_scale_applied == scale) return;
+        g_object_set(g_w.vvol, "volume", (double)scale / 100.0, NULL);
+        g_w.vol_applied = scale;
+        g_w.vol_scale_applied = scale;
+        pb2_logf("audio: volume slider %d%% scale=%d%% -> bt gain %.3f (AVRCP handles headset)",
+                 g_w.vol_pct, scale, (double)scale / 100.0);
         return;
     }
 
-    if (g_w.vol_applied == g_w.vol_pct) return;
-    g_object_set(g_w.vvol, "volume", (double)g_w.vol_pct / 100.0, NULL);
-    g_w.vol_applied = g_w.vol_pct;
-    pb2_logf("audio: volume %d%% -> %.3f", g_w.vol_pct, (double)g_w.vol_pct / 100.0);
+    {
+        int eff = (g_w.vol_pct * scale + 50) / 100;
+        if (eff < 0) eff = 0;
+        if (eff > 100) eff = 100;
+        if (g_w.vol_applied == eff && g_w.vol_scale_applied == scale) return;
+        g_object_set(g_w.vvol, "volume", (double)eff / 100.0, NULL);
+        g_w.vol_applied = eff;
+        g_w.vol_scale_applied = scale;
+        pb2_logf("audio: volume %d%% * scale %d%% -> %d%% (%.3f)",
+                 g_w.vol_pct, scale, eff, (double)eff / 100.0);
+    }
 }
 
 /*
@@ -2921,7 +2945,8 @@ static void refresh_audio_route(void) {
             }
             g_w.bt_ts_offset_ns = read_bt_ts_offset_ns();
             pb2_logf("audio: BT sink appeared (%s) -> rebuild pipeline to route audio", bt);
-            g_w.vol_applied = -1; /* 新分支的 volume 元素还没设过 */
+            g_w.vol_applied = -1;
+    g_w.vol_scale_applied = -1; /* 新分支的 volume 元素还没设过 */
             goto rebuild;
         }
     } else {
@@ -2932,6 +2957,7 @@ static void refresh_audio_route(void) {
             g_w.bt_vol_applied = -1;
             pb2_logf("audio: BT sink gone -> rebuild pipeline to use speaker");
             g_w.vol_applied = -1;
+    g_w.vol_scale_applied = -1;
             goto rebuild;
         }
     }
@@ -3853,7 +3879,12 @@ static void teardown_pipeline_ex(int close_src) {
     /* 管线没了，迟到宽限自然失效；不清会让下一次 arm 之前误判「已过期」 */
     g_w.late_grace_until_ms = 0;
     g_w.late_grace_armed = 0;
-    g_w.asink = NULL;   /* 同 vsink：floating 引用已被 gst_bin_add sink 掉，借用指针不 unref */
+    if (g_w.asink_owned && g_w.asink) {
+        gst_object_unref(g_w.asink);
+    }
+    g_w.asink = NULL;
+    g_w.asink_owned = 0;
+    g_w.audio_only_fixed = 0;
     if (g_w.vvol) {
         gst_object_unref(g_w.vvol);
         g_w.vvol = NULL;
@@ -3894,8 +3925,10 @@ static void teardown_pipeline_ex(int close_src) {
         }
     }
     g_w.vol_applied = -1;
+    g_w.vol_scale_applied = -1;
     g_w.vbranch = 0;
     g_w.abranch = 0;
+    atomic_store_explicit(&g_w.abranch_atomic, 0, memory_order_relaxed);
     g_w.has_audio = 0;
     g_w.pipeline_alive = 0;
     g_w.eos = 0;
@@ -4017,6 +4050,47 @@ static const char *pick_demuxer(const char *path, int *raw_stream) {
  *     也不等于 `.flv`。所以必须 strncmp(..., ".flv", 4)。
  * 这两个坑叠加的结果就是日志里恒为 `url ends .flv=0`，连佐证都做不到。
  */
+static int url_ends_ext(const char *s, const char *ext) {
+    const char *q;
+    const char *h;
+    size_t n;
+    size_t elen;
+    size_t i;
+    if (!s || !ext) return 0;
+    q = strchr(s, '?');
+    h = strchr(s, '#');
+    if (h && (!q || h < q)) q = h;
+    n = q ? (size_t)(q - s) : strlen(s);
+    elen = strlen(ext);
+    if (n < elen) return 0;
+    for (i = 0; i < elen; i++) {
+        char a = s[n - elen + i];
+        char b = ext[i];
+        if (a >= 'A' && a <= 'Z') a += 'a' - 'A';
+        if (b >= 'A' && b <= 'Z') b += 'a' - 'A';
+        if (a != b) return 0;
+    }
+    return 1;
+}
+
+static int is_audio_only_url(const char *s) {
+    if (!s || !s[0]) return 0;
+    return url_ends_ext(s, ".mp3") || url_ends_ext(s, ".m4a") ||
+           url_ends_ext(s, ".aac") || url_ends_ext(s, ".ogg") ||
+           url_ends_ext(s, ".opus") || url_ends_ext(s, ".flac") ||
+           url_ends_ext(s, ".wav");
+}
+
+static int is_audio_only_req(const pb2_open_req_t *req) {
+    if (!req) return 0;
+    if (req->video == 0) return 1;
+    if (req->w == 0 && req->h == 0) return 1;
+    if (is_http(req->input) && (!req->input2 || !req->input2[0]) && is_audio_only_url(req->input)) {
+        return 1;
+    }
+    return 0;
+}
+
 static int url_ends_flv(const char *s) {
     size_t n;
     const char *q;
@@ -4071,6 +4145,7 @@ static int build_pipeline(pb2_open_req_t *req, int src_already_open) {
      */
     g_w.is_live = is_live_request(req);
     g_w.direct_http = 0;
+    g_w.audio_only_fixed = 0;
     atomic_store_explicit(&g_pad_closing, 0, memory_order_release);
     if (g_w.is_live) {
         int has_flv = has_gst_factory("flvdemux");
@@ -4100,7 +4175,76 @@ static int build_pipeline(pb2_open_req_t *req, int src_already_open) {
         pb2_logf("live: flvdemux missing on this firmware -> falling back to ffmpeg pb2_src_open");
     }
 
-    if (!g_w.no_direct_http && !g_w.is_live && is_http(req->input) && (!req->input2 || !req->input2[0])) {
+    /*
+     * 【纯音频 BGM 直连】souphttpsrc -> (mpegaudioparse ! mpg123audiodec | decodebin)
+     * -> audioconvert -> audioresample -> volume -> alsasink（复用扬声器 / 蓝牙 A2DP 路由）。
+     * 不创建任何 video sink / Wayland subsurface / KMS plane。
+     */
+    if (!g_w.no_direct_http && !g_w.is_live && req->video == 0 &&
+        is_http(req->input) && (!req->input2 || !req->input2[0])) {
+        int has_base = has_gst_factory("souphttpsrc") &&
+                       has_gst_factory("audioconvert") &&
+                       has_gst_factory("audioresample") &&
+                       has_gst_factory("volume") &&
+                       has_gst_factory("alsasink");
+        int has_mp3 = has_gst_factory("mpegaudioparse") &&
+                      has_gst_factory("mpg123audiodec");
+        int has_dec = has_gst_factory("decodebin");
+        if (has_base && (has_mp3 || has_dec)) {
+            char devarg[192];
+            char asink_arg[320];
+            memset(&g_w.src, 0, sizeof(g_w.src));
+            g_w.src.hold_fd = -1;
+            g_w.src.hold_fd2 = -1;
+            g_w.base_ms = 0;
+            g_w.src_ready = 0;
+            g_w.direct_http = 1;
+            if (desc_escape(req->input, loc1, sizeof(loc1)) != 0) {
+                pb2_logf("audio_only: URL TOO LONG (%u bytes)", (unsigned)strlen(req->input));
+                pb2_stats_patch_error(&g_w.stats, PB2_E_OPEN_FAILED,
+                                      "audio url too long");
+                return -1;
+            }
+            loc2[0] = '\0';
+            if (g_w.adev[0]) {
+                snprintf(devarg, sizeof(devarg), " device=\"%s\"", g_w.adev);
+                snprintf(asink_arg, sizeof(asink_arg),
+                         "alsasink name=asink buffer-time=%lld latency-time=%lld%s",
+                         (long long)PB2_BT_AUDIO_BUFFER_US,
+                         (long long)PB2_BT_AUDIO_LATENCY_US, devarg);
+            } else {
+                devarg[0] = '\0';
+                snprintf(asink_arg, sizeof(asink_arg),
+                         "alsasink name=asink buffer-time=30000 latency-time=10000");
+            }
+            if (url_ends_ext(req->input, ".mp3") && has_mp3) {
+                n = snprintf(desc, sizeof(desc),
+                             "souphttpsrc name=src location=\"%s\" ! "
+                             "queue max-size-buffers=200 max-size-bytes=0 max-size-time=0 ! "
+                             "mpegaudioparse ! mpg123audiodec ! audioconvert ! audioresample ! "
+                             "audio/x-raw,rate=48000,channels=2 ! volume name=vvol ! %s",
+                             loc1, asink_arg);
+                g_w.audio_only_fixed = 1;
+                pb2_logf("bgm: direct MP3 souphttpsrc ! mpegaudioparse ! mpg123audiodec ! alsasink (dev=%s)",
+                         g_w.adev[0] ? g_w.adev : "(default speaker)");
+            } else if (has_dec) {
+                n = snprintf(desc, sizeof(desc),
+                             "souphttpsrc name=src location=\"%s\" ! decodebin name=vd",
+                             loc1);
+                pb2_logf("bgm: direct audio souphttpsrc ! decodebin (dev=%s)",
+                         g_w.adev[0] ? g_w.adev : "(default speaker)");
+            } else {
+                g_w.direct_http = 0;
+            }
+            if (g_w.direct_http) {
+                off = (size_t)(n > 0 ? n : 0);
+                goto parse_it;
+            }
+        }
+        pb2_logf("bgm: direct audio plugins missing -> fallback ffmpeg");
+    }
+
+    if (!g_w.no_direct_http && !g_w.is_live && req->video != 0 && is_http(req->input) && (!req->input2 || !req->input2[0])) {
         void *(*fac_find)(const char *) = (void *(*)(const char *))dlsym(RTLD_DEFAULT, "gst_element_factory_find");
         int can_direct = 1;
         if (fac_find) {
@@ -4292,6 +4436,58 @@ parse_it:
         } else {
             pb2_logf("live: WARNING souphttpsrc element 'src' not found in pipeline");
         }
+    }
+
+    /*
+     * 纯音频直连固定管线（.mp3）：无 demuxer pad-added，直接拿 asink/vvol 并挂音频统计 probe。
+     */
+    if (g_w.audio_only_fixed) {
+        GstElement *as = gst_bin_get_by_name((GstBin *)g_w.pipe, "asink");
+        GstElement *vv = gst_bin_get_by_name((GstBin *)g_w.pipe, "vvol");
+        if (as) {
+            GstPad *ap = gst_element_get_static_pad(as, "sink");
+            if (ap) {
+                gst_pad_add_probe(ap, GST_PAD_PROBE_TYPE_BUFFER, on_audio_buffer, NULL, NULL);
+                gst_pad_add_probe(ap, GST_PAD_PROBE_TYPE_BUFFER_LIST, on_audio_list, NULL, NULL);
+                gst_object_unref(ap);
+            }
+            g_w.asink = as;
+            g_w.asink_owned = 1;
+            g_w.has_audio = 1;
+            g_w.abranch = 1;
+            atomic_store_explicit(&g_w.abranch_atomic, 1, memory_order_relaxed);
+        }
+        if (vv) {
+            g_w.vvol = vv;
+            g_w.vol_applied = -1;
+            g_w.vol_scale_applied = -1;
+            if (g_w.bt_present && g_w.adev[0]) {
+                int av = g_w.bt_ctl_name[0] ? pb2_mixer_volume_read(g_w.bt_ctl_name) : -1;
+                if (av >= 0) {
+                    g_w.vol_pct = av;
+                    g_w.bt_vol_applied = av;
+                    pb2_logf("audio: bt volume adopted from AVRCP %d%% (not overwriting)", av);
+                } else {
+                    g_w.bt_vol_applied = -1;
+                }
+                g_w.master_last = pb2_mixer_volume_read(NULL);
+            }
+            apply_volume_now();
+        }
+        pb2_stats_patch_audio(&g_w.stats, g_w.has_audio ? 1 : 0, 0);
+        pb2_stats_patch_plane(&g_w.stats, 0, 0);
+        g_w.bus = gst_element_get_bus(g_w.pipe);
+        if (!g_w.bus) {
+            pb2_stats_patch_error(&g_w.stats, PB2_E_PIPELINE, "no bus");
+            teardown_pipeline();
+            return -1;
+        }
+        g_w.pipeline_alive = 1;
+        pb2_stats_patch_alive(&g_w.stats, 1);
+        pb2_logf("bgm: fixed MP3 pipeline ready (dev=%s vol=%d%% scale=%d%%)",
+                 g_w.adev[0] ? g_w.adev : "(default speaker)",
+                 g_w.vol_pct, g_w.vol_scale_pct);
+        return 0;
     }
 
     /*
@@ -4540,6 +4736,14 @@ static int open_audio_retry(void) {
         g_w.frame_epoch_ms = 0;
         return 1;
     }
+    if (g_w.audio_retry_stage == 1 && g_w.req && g_w.req->video == 0) {
+        pb2_logf("OPEN audio-only: audio device still busy after retry -> error");
+        pb2_stats_patch_error(&g_w.stats, PB2_E_OPEN_FAILED, "open: audio device busy");
+        pb2_stats_patch_state(&g_w.stats, PB2_STATE_ERROR);
+        teardown_pipeline();
+        g_w.frame_epoch_ms = 0;
+        return 0;
+    }
     if (g_w.audio_retry_stage == 1) {
         g_w.audio_retry_stage = 2;
         g_w.audio_off = 1;
@@ -4580,12 +4784,21 @@ static void do_open(pb2_open_req_t *req) {
      */
     reap_dying();
     if (g_w.req) {
+        atomic_store_explicit(&g_w.req_has_audio, 0, memory_order_relaxed);
+        atomic_store_explicit(&g_w.req_has_video, 0, memory_order_relaxed);
+        atomic_store_explicit(&g_w.req_has_input2, 0, memory_order_relaxed);
         pb2_open_req_free(g_w.req);
         g_w.req = NULL;
     }
 
     /* 参数落库 */
     g_w.req = req;
+    if (is_audio_only_req(req)) {
+        req->video = 0;
+    }
+    atomic_store_explicit(&g_w.req_has_audio, req && req->audio ? 1 : 0, memory_order_relaxed);
+    atomic_store_explicit(&g_w.req_has_video, req && req->video ? 1 : 0, memory_order_relaxed);
+    atomic_store_explicit(&g_w.req_has_input2, (req && req->input2 && req->input2[0]) ? 1 : 0, memory_order_relaxed);
     g_w.rotate = rotation_for_transpose(req->transpose);
     /*
      * 【X7 Pro 适配】设备显示参数在每次 OPEN 时重新取，确保 seek 重建、
@@ -4604,6 +4817,10 @@ static void do_open(pb2_open_req_t *req) {
     g_w.use_wayland = 0;
     g_w.wl_display = NULL;
     g_w.wl_surface = NULL;
+    g_w.bgm_loop = 0;
+    g_w.last_loop_ms = 0;
+    g_w.vol_scale_pct = 100;
+    g_w.vol_scale_applied = -1;
     if (req->video != 0 && init_wayland_overlay_api()) {
         void *wld = g_wl_api.get_wl_display();
         void *wls = g_wl_api.get_wl_surface();
@@ -4618,7 +4835,8 @@ static void do_open(pb2_open_req_t *req) {
                      wld, wls, g_w.wl_x, g_w.wl_y, g_w.wl_w, g_w.wl_h);
         }
     } else if (req->video == 0) {
-        pb2_logf("OPEN audio-only mode (video=0)");
+        g_w.bgm_loop = 1;
+        pb2_logf("OPEN audio-only mode (video=0, no video sink/plane)");
     }
     /*
      * 【平面兜底重试】上一次 OPEN 已经判定「显式平面不可用」。这次不再用它，
@@ -4634,8 +4852,13 @@ static void do_open(pb2_open_req_t *req) {
     pb2_logf("OPEN device profile: panelXOffset=%d planeId=%s swScale=%d bufScale=%d%%",
              g_w.panel_x_offset, g_w.kms_plane_id < 0 ? "auto" : "fixed", g_w.sw_scale,
              g_w.buf_scale);
-    snprintf(g_w.rect, sizeof(g_w.rect), "<%d,%d,%d,%d>",
-             g_w.panel_x_offset + req->x, req->y, req->w, req->h);
+    if (req->video == 0) {
+        snprintf(g_w.rect, sizeof(g_w.rect), "<0,0,0,0>");
+        pb2_stats_patch_plane(&g_w.stats, 0, 0);
+    } else {
+        snprintf(g_w.rect, sizeof(g_w.rect), "<%d,%d,%d,%d>",
+                 g_w.panel_x_offset + req->x, req->y, req->w, req->h);
+    }
     g_w.vcaps_logged = 0;
     g_w.scrub_logged = 0;
     g_w.dm_layout_logged = 0;
@@ -4667,7 +4890,9 @@ static void do_open(pb2_open_req_t *req) {
     g_w.dm_empty_logged = 0;
     /* videoscale 的输出 caps 必须是偶数宽高（NV12），且与 render-rectangle
      * 严格等大。差 1px 都会让 kmssink 再拉一次，画面比例就毁了。 */
-    normalize_video_rect("OPEN");
+    if (req->video != 0) {
+        normalize_video_rect("OPEN");
+    }
     /* 排障必备：逻辑矩形 + 真正下发的面板矩形。自检页「日志」里能看到，
      * 对不上就是「画面贴边/被裁」的直接证据。 */
     pb2_logf("OPEN rect: logical=%d,%d,%d,%d -> panel %s (offset=%d)",
@@ -4797,6 +5022,7 @@ static void do_open(pb2_open_req_t *req) {
      */
     g_w.vol_pct = read_route_volume();
     g_w.vol_applied = -1;
+    g_w.vol_scale_applied = -1;
     g_w.master_last = pb2_mixer_volume_read(NULL);
     if (g_w.bt_present && g_w.adev[0]) {
         int av = g_w.bt_ctl_name[0] ? pb2_mixer_volume_read(g_w.bt_ctl_name) : -1;
@@ -5102,7 +5328,9 @@ static void do_open(pb2_open_req_t *req) {
      * 整个 GOP 黑掉 = 用户看到的闪屏）。如果这里照常 arm，3 秒后
      * update_late_policy() 会把 sink 收紧回 40/true，闪屏立刻回来。
      */
-    arm_late_grace();
+    if (req->video != 0) {
+        arm_late_grace();
+    }
     pb2_logf("OPEN done in %lldms", pb2_now_ms() - t0);
 }
 
@@ -5697,6 +5925,23 @@ static void handle_bus_message(GstMessage *msg) {
 
     nm = msg_name(msg);
     if (strcmp(nm, "eos") == 0) {
+        if (g_w.req && g_w.req->video == 0 && g_w.bgm_loop &&
+            g_w.pipe && g_w.pipeline_alive && g_w.direct_http) {
+            long long now = pb2_now_ms();
+            int allow_loop = (g_w.last_loop_ms == 0)
+                                 ? (now - g_w.t_start >= 1000)
+                                 : (now - g_w.last_loop_ms >= 1000);
+            if (allow_loop &&
+                gst_element_seek_simple(g_w.pipe, GST_FORMAT_TIME,
+                                        GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT, 0)) {
+                g_w.last_loop_ms = now;
+                g_w.eos = 0;
+                g_w.last_pos_ms = 0;
+                pb2_stats_patch_position(&g_w.stats, 0, g_w.req->durationMs);
+                pb2_logf("bgm: BUS EOS -> seamless auto-loop to 0ms");
+                return;
+            }
+        }
         pb2_logf("BUS EOS");
         g_w.eos = 1;
         pb2_stats_patch_state(&g_w.stats, PB2_STATE_STOPPED);
@@ -5953,7 +6198,12 @@ static void check_plane(void) {
     if (now - g_w.last_plane_ms < PB2_PLANE_TICK_MS) return;
     g_w.last_plane_ms = now;
 
-    if (g_w.use_wayland || (g_w.req && g_w.req->video == 0)) {
+    if (g_w.req && g_w.req->video == 0) {
+        g_w.plane_lost_streak = 0;
+        pb2_stats_patch_plane(&g_w.stats, 0, 0);
+        return;
+    }
+    if (g_w.use_wayland) {
         g_w.plane_lost_streak = 0;
         pb2_stats_patch_plane(&g_w.stats, 1, 0);
         return;
@@ -6629,6 +6879,10 @@ static void process_cmd(pb2_cmd_t *c) {
             char rect[48];
             long long t0_rect = pb2_now_ms();
 
+            if (g_w.req && g_w.req->video == 0) {
+                pb2_logf("SET_RECT ignored: audio-only mode");
+                break;
+            }
             if (!(g_w.pipe && g_w.pipeline_alive && g_w.vsink_el)) {
                 pb2_logf("SET_RECT ignored: no live pipeline");
                 break;
@@ -6958,6 +7212,11 @@ static void process_cmd(pb2_cmd_t *c) {
             static int zoom_noapi_logged = 0;
             long long t0_zoom = pb2_now_ms();
 
+            if (g_w.req && g_w.req->video == 0) {
+                g_zoom_path = 0;
+                g_zoom_err = 0;
+                break;
+            }
             if (!(g_w.pipe && g_w.pipeline_alive && g_w.vsink_el)) {
                 g_zoom_path = 3;
                 g_zoom_err = 1;
@@ -7061,6 +7320,17 @@ static void process_cmd(pb2_cmd_t *c) {
             pb2_logf("ZOOM_VIEW = <%d,%d,%d,%d> (panel %dx%d, offset %d, wl=%d)",
                      vx, vy, vw, vh, g_w.panel_w, g_w.panel_h, g_w.panel_x_offset,
                      g_w.use_wayland);
+            break;
+        }
+        case PB2_CMD_SET_VOLUME: {
+            long long pct = c->i64;
+            if (pct < 0) pct = 100;
+            if (pct > 100) pct = 100;
+            g_w.vol_scale_pct = (int)pct;
+            g_w.vol_scale_applied = -1;
+            apply_volume_now();
+            pb2_logf("SET_VOLUME scale=%d%% (routeVol=%d%% vvol=%p)",
+                     g_w.vol_scale_pct, g_w.vol_pct, (void *)g_w.vvol);
             break;
         }
         case PB2_CMD_DM_FEED: {
@@ -7339,6 +7609,9 @@ static void *worker_main(void *arg) {
      * 放在这里而不是 teardown_pipeline 里：seek/重建不该重载字体。 */
     dm_shutdown();
     if (g_w.req) {
+        atomic_store_explicit(&g_w.req_has_audio, 0, memory_order_relaxed);
+        atomic_store_explicit(&g_w.req_has_video, 0, memory_order_relaxed);
+        atomic_store_explicit(&g_w.req_has_input2, 0, memory_order_relaxed);
         pb2_open_req_free(g_w.req);
         g_w.req = NULL;
     }
@@ -7547,7 +7820,14 @@ void pb2_session_zoom_stat(int *path, int *err, int *bw, int *bh) {
 /* 1 = 本会话因音频设备被占而主动降级为无声（片源本身有音轨） */
 int pb2_session_audio_off(void) { return g_w.audio_off; }
 int pb2_session_use_wayland(void) { return g_w.use_wayland ? 1 : 0; }
-int pb2_session_has_flvdemux(void) { return has_gst_factory("flvdemux"); }
+int pb2_session_has_flvdemux(void) {
+    int c = atomic_load_explicit(&g_w.flvdemux_cached, memory_order_relaxed);
+    if (c > 0) return c - 1;
+    if (!g_w.gst_ready) return 0;
+    int v = has_gst_factory("flvdemux") ? 1 : 0;
+    atomic_store_explicit(&g_w.flvdemux_cached, v + 1, memory_order_relaxed);
+    return v;
+}
 
 unsigned long long pb2_session_frames(void) {
     return atomic_load_explicit(&g_w.probe.frames, memory_order_relaxed);
@@ -7564,19 +7844,29 @@ unsigned long long pb2_session_frames(void) {
  * 用户只能自己发现没声音。
  */
 int pb2_session_audio_dead(void) {
-    if (!g_w.req || !g_w.req->audio) return 0;
+    if (!atomic_load_explicit(&g_w.req_has_audio, memory_order_relaxed)) return 0;
     if (!g_w.pipeline_alive) return 0;
     if (g_w.paused || g_w.eos || g_w.is_live) return 0;
     if (g_w.audio_heals <= 0) return 0;
     if (g_w.first_frame_ms <= 0) return 0;
     if (pb2_now_ms() - g_w.first_frame_ms < PB2_AUDIO_START_GRACE_MS) return 0;
     if (atomic_load_explicit(&g_w.probe.abytes, memory_order_relaxed) > 0) return 0;
-    if (!g_w.abranch && !(g_w.req->input2 && g_w.req->input2[0])) return 0;
+    if (!atomic_load_explicit(&g_w.abranch_atomic, memory_order_relaxed) &&
+        !atomic_load_explicit(&g_w.req_has_input2, memory_order_relaxed)) return 0;
     return 1;
 }
 
 int pb2_session_audio_heals(void) {
     return g_w.audio_heals;
+}
+
+int pb2_session_eos(void) {
+    return g_w.eos ? 1 : 0;
+}
+
+int pb2_session_audio_only(void) {
+    return (atomic_load_explicit(&g_w.req_has_audio, memory_order_relaxed) &&
+            !atomic_load_explicit(&g_w.req_has_video, memory_order_relaxed)) ? 1 : 0;
 }
 
 long long pb2_session_stall_ms(void) {

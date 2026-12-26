@@ -1037,6 +1037,589 @@ async function main() {
     }
   });
 
+  await test('portrait feed: getMobileFeed forwards session cookies, falls back to snssdk, and isolates CookieJar', async () => {
+    const { DouyinClient } = await import('../src/services/douyin/client.js');
+    const { setHttpTransport } = await import('../src/services/douyin/http.js');
+
+    const calls = [];
+    setHttpTransport(async (req) => {
+      calls.push(req);
+      if (req.url.includes('amemv.com')) {
+        return { status: 500, headersMap: {}, setCookies: ['poison=1; Domain=.douyin.com'], body: 'err', buf: null };
+      }
+      return {
+        status: 200,
+        headersMap: {},
+        setCookies: ['poison2=1; Domain=.douyin.com'],
+        body: JSON.stringify({
+          status_code: 0,
+          max_cursor: 123456,
+          aweme_list: [{ aweme_id: '9001' }]
+        }),
+        buf: null
+      };
+    });
+
+    try {
+      const c = new DouyinClient({ cookies: { sessionid: 'sid_mob', ttwid: 'tt_mob' } });
+      const res = await c.getMobileFeed({ count: 6, maxCursor: 0 });
+      assert.equal(res.status_code, 0);
+      assert.equal(res.aweme_list.length, 1);
+      assert.equal(calls.length, 2, 'fell back from amemv to snssdk');
+      assert.ok(calls[0].url.includes('api5-normal-c-hl.amemv.com/aweme/v1/feed/'));
+      assert.ok(calls[1].url.includes('aweme.snssdk.com/aweme/v1/feed/'));
+      assert.ok(calls[0].headers.Cookie.includes('sessionid=sid_mob'));
+      assert.ok(calls[1].headers.Cookie.includes('sessionid=sid_mob'));
+      assert.equal(c.jar.get('poison'), undefined, 'amemv set-cookie must not pollute douyin jar');
+      assert.equal(c.jar.get('poison2'), undefined, 'snssdk set-cookie must not pollute douyin jar');
+    } finally {
+      setHttpTransport(null);
+    }
+  });
+
+  await test('portrait media: play_addr_h264 priority, pickVideoGear H.264-first, aweme_type 68 photo posts, and ad/live filter', async () => {
+    const { extractVideoPlayUrls } = await import('../src/services/douyin/client.js');
+    const { normalizeAweme, pickVideoGear } = await import('../src/services/douyin/normalize.js');
+
+    // H.265-only bit_rate + play_addr_h264 -> H.264 must win
+    const mobVideo = {
+      aweme_id: '77001122',
+      aweme_type: 0,
+      desc: '竖屏视频',
+      author: { uid: '1', sec_uid: 's1', nickname: '作者' },
+      video: {
+        width: 1080,
+        height: 1920,
+        duration: 21000,
+        is_h265: 1,
+        bit_rate: [{
+          gear_name: '540_2_1',
+          bit_rate: 200000,
+          is_h265: 1,
+          play_addr: { width: 720, height: 1280, url_list: ['https://v27.douyinvod.com/hevc.mp4'] }
+        }],
+        play_addr_h264: { width: 576, height: 1024, url_list: ['https://v27.douyinvod.com/h264.mp4'] },
+        play_addr: { width: 576, height: 1024, url_list: ['https://v27.douyinvod.com/fallback.mp4'] }
+      },
+      statistics: { digg_count: 5, comment_count: 1, collect_count: 2, share_count: 3 }
+    };
+    const urls = extractVideoPlayUrls(mobVideo);
+    assert.equal(urls[0].isH265, false);
+    assert.equal(urls[0].cdnUrl, 'https://v27.douyinvod.com/h264.mp4');
+    const picked = pickVideoGear(urls, '720p');
+    assert.equal(picked.isH265, false);
+    assert.equal(picked.cdnUrl, 'https://v27.douyinvod.com/h264.mp4');
+
+    // Photo post (aweme_type=68) -> JPEG preferred + BGM MP3 + empty playUrls
+    const photoAweme = {
+      aweme_id: '77009988',
+      aweme_type: 68,
+      desc: '八宝轴图文评测',
+      author: { uid: '2', sec_uid: 's2', nickname: '外设君' },
+      images: [
+        {
+          width: 990,
+          height: 1920,
+          url_list: ['https://p3.douyinpic.com/1.webp', 'https://p3.douyinpic.com/1.jpeg']
+        },
+        {
+          width: 990,
+          height: 1920,
+          url_list: ['https://p3.douyinpic.com/2.webp'],
+          download_url_list: ['https://p3.douyinpic.com/2_dl.jpeg']
+        }
+      ],
+      music: {
+        title: '原声配乐',
+        duration: 38,
+        play_url: { url_list: ['https://sf6.douyinstatic.com/obj/ies-music/bgm.mp3'] }
+      },
+      video: { play_addr: { url_list: ['https://sf6.douyinstatic.com/obj/ies-music/bgm.mp3'] } },
+      statistics: { digg_count: 862, comment_count: 80, collect_count: 51, share_count: 137 }
+    };
+    assert.deepEqual(extractVideoPlayUrls(photoAweme), []);
+    const normPhoto = normalizeAweme(photoAweme);
+    assert.equal(normPhoto.kind, 'images');
+    assert.equal(normPhoto.isImages, true);
+    assert.equal(normPhoto.imageCount, 2);
+    assert.equal(normPhoto.images[0].url, 'https://p3.douyinpic.com/1.jpeg');
+    assert.equal(normPhoto.images[1].url, 'https://p3.douyinpic.com/2_dl.jpeg');
+    assert.equal(normPhoto.bgmUrl, 'https://sf6.douyinstatic.com/obj/ies-music/bgm.mp3');
+    assert.equal(normPhoto.isPortrait, true);
+
+    // Ads and live rooms filtered out
+    assert.equal(normalizeAweme(Object.assign({}, mobVideo, { is_ads: true })), null);
+    assert.equal(normalizeAweme(Object.assign({}, mobVideo, { aweme_type: 101 })), null);
+  });
+
+  await test('portrait layout & settings: even heights, exact slot sums, and mode helpers', async () => {
+    const { buildLayout, layoutStyles } = await import('../src/services/layout.js');
+    const vs = await import('../src/services/video_settings.js');
+
+    for (const [w, h] of [[960, 266], [936, 280]]) {
+      const L = buildLayout(w, h);
+      const P = L.portrait;
+      assert.equal(P.pW, h);
+      assert.equal(P.pH, w);
+      assert.equal(P.topH % 2, 0);
+      assert.equal(P.navH % 2, 0);
+      assert.equal(P.infoH % 2, 0);
+      assert.equal(P.videoH % 2, 0);
+      assert.equal(P.sheetH % 2, 0);
+      assert.equal(P.sheetVideoH % 2, 0);
+      assert.equal(P.topH + P.videoH + P.infoH + P.navH, P.pH);
+      assert.equal(P.topH + P.sheetVideoH + P.sheetH, P.pH);
+      const S = layoutStyles(L);
+      assert.ok(S.pt.ptFullCanvas.transform.includes('rotate(90deg)'));
+      assert.equal(S.pt.ptFullCanvas.transform.includes('.5px'), false);
+      assert.deepEqual(S.boxes.ptMain, P.videoBox);
+      assert.deepEqual(S.boxes.ptSheet, P.videoBoxSheet);
+    }
+
+    assert.equal(vs.shouldShowModePicker(vs.DEFAULT_VIDEO_SETTINGS), true);
+    assert.equal(vs.isPortraitUi({ uiMode: 'portrait' }), true);
+    assert.equal(vs.isPortraitUi({ uiMode: 'landscape' }), false);
+    assert.equal(vs.nextUiMode('landscape'), 'portrait');
+    assert.equal(vs.nextUiMode('portrait'), 'landscape');
+    assert.equal(vs.nextPortraitFilter('portrait_only'), 'all');
+    assert.equal(vs.nextPortraitFilter('all'), 'portrait_only');
+  });
+
+  await test('play_session: openAudioBgm opens zero-rect audio-only session with CDN fallback', async () => {
+    const { openAudioBgm } = await import('../src/services/play_session.js');
+    const calls = [];
+    const ctx = {
+      player: {
+        openSession: async (args) => {
+          calls.push(args);
+          if (calls.length === 1) return { ok: false, error: 'cdn1_fail' };
+          return { ok: true };
+        }
+      }
+    };
+    const r = await openAudioBgm(ctx, {
+      urls: ['https://cdn1.example/a.mp3', 'https://cdn2.example/a.mp3'],
+      durationMs: 38000
+    });
+    assert.equal(r.ok, true);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].video, false);
+    assert.deepEqual(calls[0].rect, { x: 0, y: 0, width: 0, height: 0 });
+    assert.equal(r.session.audioOnly, true);
+    assert.equal(r.session.url, 'https://cdn2.example/a.mp3');
+  });
+
+  await test('compliance: all .dy-* classes in index.vue exist in base.less', () => {
+    const vue = fs.readFileSync(path.join(ROOT, 'src/pages/index/index.vue'), 'utf8');
+    const less = fs.readFileSync(path.join(ROOT, 'src/styles/base.less'), 'utf8');
+    const used = new Set();
+    for (const m of vue.matchAll(/\bdy-(?:picker|pt|cmt|state)-[a-z0-9-]+\b/g)) used.add(m[0]);
+    const defined = new Set();
+    for (const m of less.matchAll(/\.(dy-(?:picker|pt|cmt|state)-[a-z0-9-]+)\b/g)) defined.add(m[1]);
+    const missing = [...used].filter((c) => !defined.has(c));
+    assert.deepEqual(missing, [], `missing classes in base.less: ${missing.join(', ')}`);
+  });
+
+  await test('comments: buildEmojiMap, parseCommentTokens, sticker & photo attachments, and cacheRemoteImage', async () => {
+    const { buildEmojiMap, parseCommentTokens, normalizeComment } = await import('../src/services/douyin/normalize.js');
+    const { cacheRemoteImage, getCachedImagePath, setImageCacher, clearImageMemoryCache } = await import('../src/services/douyin/http.js');
+
+    const emoMap = buildEmojiMap({
+      emoji_list: [
+        { display_name: '[看]', origin_uri: 'kan.png', emoji_url: { url_list: ['https://p3-pc-sign.douyinpic.com/obj/kan'] } },
+        { display_name: '[捂脸]', origin_uri: 'wulian.png', emoji_url: { url_list: ['https://p3-pc-sign.douyinpic.com/obj/wulian'] } }
+      ]
+    });
+    assert.ok(emoMap['[看]'] && emoMap['[看]'].key === 'emo_kan');
+    assert.equal(emoMap['[看]'].url, 'https://p3-pc-sign.douyinpic.com/obj/kan');
+
+    const parsed = parseCommentTokens('真不错[看]哈哈[未知][捂脸]', emoMap, (k) => k === 'emo_kan' ? 'file:///tmp/dy_img/emo_kan.png' : '');
+    assert.equal(parsed.hasEmoji, true);
+    const emoTokens = parsed.tokens.filter((t) => t.type === 'emoji');
+    assert.equal(emoTokens.length, 2);
+    assert.equal(emoTokens[0].name, '[看]');
+    assert.equal(emoTokens[0].src, 'file:///tmp/dy_img/emo_kan.png');
+    assert.equal(emoTokens[1].name, '[捂脸]');
+    assert.equal(emoTokens[1].src, '');
+
+    const cmt = normalizeComment({
+      cid: '9911',
+      text: '',
+      user: { nickname: '网友', uid: '1', sec_uid: 's1', avatar_thumb: { url_list: ['https://p3.douyinpic.com/a.jpeg'] } },
+      sticker: { id_str: '736645', static_url: { url_list: ['https://p26-sign.douyinpic.com/obj/stk1'] } },
+      image_list: [{ medium_url: { url_list: ['https://p3.douyinpic.com/1.image', 'https://p3.douyinpic.com/1.jpeg'] } }]
+    }, { emojiMap: emoMap });
+    assert.equal(cmt.text, '');
+    assert.equal(cmt.stickerKey, 'stk_736645');
+    assert.equal(cmt.stickerNeedsCache, true);
+    assert.equal(cmt.images.length, 1);
+    assert.equal(cmt.images[0].src, 'https://p3.douyinpic.com/1.jpeg');
+    assert.equal(cmt.images[0].needsCache, false);
+
+    clearImageMemoryCache();
+    let calls = 0;
+    setImageCacher(async (url, key) => {
+      calls++;
+      return 'file:///tmp/dy_img/' + key + '.png';
+    });
+    try {
+      const [p1, p2] = await Promise.all([
+        cacheRemoteImage('https://p3.douyinpic.com/obj/kan', 'emo_kan'),
+        cacheRemoteImage('https://p3.douyinpic.com/obj/kan', 'emo_kan')
+      ]);
+      assert.equal(calls, 1, 'concurrent requests deduped');
+      assert.equal(p1, 'file:///tmp/dy_img/emo_kan.png');
+      assert.equal(p2, p1);
+      assert.equal(getCachedImagePath('emo_kan'), p1);
+    } finally {
+      setImageCacher(null);
+      clearImageMemoryCache();
+    }
+  });
+
+  await test('portrait UI audit regressions: tofu strip, IM prefix dedupe, PNG emoji fallback, hot podium & search user clip', async () => {
+    const {
+      stripEmoji,
+      formatImMessageText,
+      normalizeHotWords,
+      normalizeSearchUsers,
+      parseCommentTokens,
+      buildEmojiMap
+    } = await import('../src/services/douyin/normalize.js');
+
+    // Javanese/Tibetan ornamental tofu chars stripped cleanly while preserving CJK & standard punctuation
+    assert.equal(stripEmoji('꧁༺无尽夏༻꧂'), '无尽夏');
+    assert.equal(stripEmoji('A·B—C…“好”'), 'A·B—C…“好”');
+
+    // No duplicate [视频] [分享视频]
+    assert.equal(
+      formatImMessageText({ aweme_id: '123', aweme_title: '[分享视频]冠军点#元旦晚会' }, 8),
+      '[分享视频]冠军点#元旦晚会'
+    );
+    assert.equal(
+      formatImMessageText({ aweme_id: '123', aweme_title: '普通视频标题' }, 8),
+      '[视频] 普通视频标题'
+    );
+
+    // Direct .png emoji URL resolves immediately before async cache finishes
+    const pngMap = buildEmojiMap({
+      emoji_list: [
+        { display_name: '[冷漠]', origin_uri: 'lengmo.png', emoji_url: { url_list: ['https://p3.douyinpic.com/obj/lengmo.png'] } }
+      ]
+    });
+    const parsedPng = parseCommentTokens('什么意思[冷漠]', pngMap);
+    const emoTok = parsedPng.tokens.find((t) => t.type === 'emoji');
+    assert.ok(emoTok && emoTok.src === 'https://p3.douyinpic.com/obj/lengmo.png');
+
+    // Hot words podium classes
+    const hot = normalizeHotWords({
+      data: {
+        word_list: [
+          { word: '热搜第一名非常长标题需要截断测试', label: 4 },
+          { word: '热搜第二', label: 3 },
+          { word: '热搜第三', label: 1 },
+          { word: '热搜第四', label: 0 }
+        ]
+      }
+    });
+    assert.equal(hot[0].ptRankCls, 'dy-pt-hot-rank dy-pt-hot-r1');
+    assert.equal(hot[1].ptRankCls, 'dy-pt-hot-rank dy-pt-hot-r2');
+    assert.equal(hot[2].ptRankCls, 'dy-pt-hot-rank dy-pt-hot-r3');
+    assert.equal(hot[3].ptRankCls, 'dy-pt-hot-rank');
+    assert.equal(hot[0].badge, '爆');
+    assert.ok(hot[0].ptWord.length <= 15);
+
+    // Search users portrait-clipped fields
+    const su = normalizeSearchUsers({
+      user_list: [{
+        user_info: {
+          uid: '100',
+          sec_uid: 'sec100',
+          unique_id: '36863642308',
+          nickname: '超级长的抖音测试用户名昵称',
+          follower_count: 12345,
+          total_favorited: 67890
+        }
+      }]
+    });
+    assert.equal(su.users.length, 1);
+    assert.ok(su.users[0].ptNick.length <= 10);
+    assert.ok(su.users[0].ptStatsText.length <= 14);
+  });
+
+  await test('IM friend streak (火花) & read receipts (已读/未读): protobuf, parseImStreak, imGetReadIndex, imMarkConversationRead, applyImReadReceipts', async () => {
+    const {
+      compareDecStr,
+      parsePbStringMap,
+      pbInt,
+      pbStr,
+      pbBytes,
+      pbMapEntry,
+      parseProto
+    } = await import('../src/services/douyin/protobuf.js');
+    const { concatBytes } = await import('../src/services/douyin/utf8.js');
+    const {
+      parseImStreak,
+      applyImReadReceipts,
+      isConvLastMsgRead
+    } = await import('../src/services/douyin/normalize.js');
+    const { DouyinClient } = await import('../src/services/douyin/client.js');
+    const { setHttpTransport } = await import('../src/services/douyin/http.js');
+
+    // 64-bit decimal comparison without BigInt
+    assert.equal(compareDecStr('7723460936589772345', '7723460936589772344'), 1);
+    assert.equal(compareDecStr('7723460936589772345', '7723460936589772345'), 0);
+    assert.equal(compareDecStr('999', '1000'), -1);
+
+    // parsePbStringMap roundtrip
+    const mapBytes = parseProto(concatBytes([
+      pbMapEntry(11, 'a:consecutive_chat_data', '{"flame_infos":[{"days":93}]}'),
+      pbMapEntry(11, 'other', 'v2')
+    ]));
+    const decodedMap = parsePbStringMap(mapBytes[11]);
+    assert.equal(decodedMap['a:consecutive_chat_data'], '{"flame_infos":[{"days":93}]}');
+    assert.equal(decodedMap.other, 'v2');
+
+    // parseImStreak states & switch-off
+    const now = 1798250000;
+    const convWithFlame = {
+      coreInfo: {
+        ext: {
+          'a:consecutive_chat_data': JSON.stringify({
+            flame_infos: [
+              { start: 1798214400, end: 1798300799, days: 93, level: 'normal', state: 1, text: '' }
+            ]
+          })
+        }
+      },
+      settingInfo: { ext: {} }
+    };
+    const st = parseImStreak(convWithFlame, now);
+    assert.ok(st && st.days === 93 && st.text === '93' && st.iconKey === 'normal' && st.colorCls === 'dy-spark-normal');
+
+    const convPurple = {
+      coreInfo: {
+        ext: {
+          'a:consecutive_chat_data': JSON.stringify({
+            flame_infos: [{ start: 1, end: 9999999999, days: 120, level: 'purple', state: 1 }]
+          })
+        }
+      }
+    };
+    assert.equal(parseImStreak(convPurple, now).iconKey, 'purple');
+
+    const convGray = {
+      coreInfo: {
+        ext: {
+          'a:consecutive_chat_data': JSON.stringify({
+            flame_infos: [{ start: 1, end: 9999999999, days: 5, level: 'normal', state: 2 }]
+          })
+        }
+      }
+    };
+    assert.equal(parseImStreak(convGray, now).iconKey, 'gray');
+
+    const convRecover = {
+      coreInfo: {
+        ext: {
+          'a:consecutive_chat_data': JSON.stringify({
+            flame_infos: [{ start: 1, end: 9999999999, days: 0, level: 'normal', state: 3 }]
+          })
+        }
+      }
+    };
+    assert.equal(parseImStreak(convRecover, now).text, '重燃中');
+
+    const convSwitchOff = Object.assign({}, convWithFlame, {
+      settingInfo: { ext: { 'a:consecutive_conv_switch_off': '1' } }
+    });
+    assert.equal(parseImStreak(convSwitchOff, now), null);
+
+    // applyImReadReceipts + isConvLastMsgRead
+    const msgs = [
+      { key: 'm1', kind: 'text', isMe: true, serverMessageId: '1001', indexInConversationStr: '1000010', readReceiptText: '', readReceiptShowAvatar: false, readReceiptUnread: false },
+      { key: 'm2', kind: 'text', isMe: false, serverMessageId: '1002', indexInConversationStr: '1000020', readReceiptText: '', readReceiptShowAvatar: false, readReceiptUnread: false },
+      { key: 'm3', kind: 'text', isMe: true, serverMessageId: '1003', indexInConversationStr: '1000030', readReceiptText: '', readReceiptShowAvatar: false, readReceiptUnread: false }
+    ];
+    const readOut = applyImReadReceipts(msgs, {
+      selfUid: '999',
+      isGroup: false,
+      readIndexes: [{ userId: '888', index: '1000030' }]
+    });
+    assert.equal(readOut[0].readReceiptText, '');
+    assert.equal(readOut[2].readReceiptText, '已读');
+    assert.equal(readOut[2].readReceiptShowAvatar, true);
+    assert.equal(readOut[2].readReceiptUnread, false);
+
+    const unreadOut = applyImReadReceipts(msgs, {
+      selfUid: '999',
+      isGroup: false,
+      readIndexes: [{ userId: '888', index: '1000025' }]
+    });
+    assert.equal(unreadOut[2].readReceiptText, '未读');
+    assert.equal(unreadOut[2].readReceiptUnread, true);
+
+    const hiddenOut = applyImReadReceipts(msgs, {
+      selfUid: '999',
+      isGroup: false,
+      readIndexes: [{ userId: '888', index: '1000030' }],
+      switchData: { current_user_switch: -1 }
+    });
+    assert.equal(hiddenOut[2].readReceiptText, '');
+
+    assert.equal(
+      isConvLastMsgRead({ isGroup: false, lastMessage: { senderUid: '999', indexInConversationStr: '1000030' } }, [{ userId: '888', index: '1000030' }], '999'),
+      true
+    );
+    assert.equal(
+      isConvLastMsgRead({ isGroup: false, lastMessage: { senderUid: '888', indexInConversationStr: '1000030' } }, [{ userId: '888', index: '1000030' }], '999'),
+      false
+    );
+
+    // Client imGetReadIndex (IMCMD 2000) & imMarkConversationRead (IMCMD 2002, bodyField 604)
+    const reqs = [];
+    setHttpTransport(async (req) => {
+      reqs.push(req);
+      if (req.url.includes('/v3/conversation/get_read_index')) {
+        const pri = concatBytes([pbInt(1, '3534245113896729', true), pbStr(2, 'MS4w_peer'), pbInt(3, '1000030', true)]);
+        const respBody = pbBytes(2000, pbBytes(1, pri, true), true);
+        const env = concatBytes([pbInt(1, 2000, true), pbInt(3, 0, true), pbBytes(6, respBody, true)]);
+        return { status: 200, headersMap: {}, setCookies: [], body: '', buf: env };
+      }
+      if (req.url.includes('/v3/conversation/mark_read')) {
+        const env = concatBytes([pbInt(1, 2002, true), pbInt(3, 0, true), pbBytes(6, pbBytes(2002, new Uint8Array(0), true), true)]);
+        return { status: 200, headersMap: {}, setCookies: [], body: '', buf: env };
+      }
+      return { status: 200, headersMap: {}, setCookies: [], body: '{}', buf: null };
+    });
+    try {
+      const c = new DouyinClient({ cookies: { sessionid: 'sid_im' } });
+      const ri = await c.imGetReadIndex({ conversationId: '0:1:3534245113896729:7518425234114905148', conversationShortId: '12345', conversationType: 1 });
+      assert.equal(ri.indexes.length, 1);
+      assert.equal(ri.indexes[0].userId, '3534245113896729');
+      assert.equal(ri.indexes[0].index, '1000030');
+
+      const mr = await c.imMarkConversationRead({ conversationId: '0:1:3534245113896729:7518425234114905148', conversationShortId: '12345', conversationType: 1, ticket: 'tk1' }, { readIndex: '1000030', serverMessageId: '1003' });
+      assert.equal(mr.ok, true);
+      const mrEnv = parseProto(reqs[1].body);
+      assert.equal(mrEnv[1].num, 2002);
+      const mrWrap = parseProto(mrEnv[8]);
+      assert.ok(mrWrap[604] instanceof Uint8Array, 'mark_read uses RequestBody field 604');
+    } finally {
+      setHttpTransport(null);
+    }
+  });
+
+  await test('IM sticker cache routing (WebP/extensionless/static_url priority) & isConvUnread', async () => {
+    const { normalizeImMessage, isConvUnread } = await import('../src/services/douyin/normalize.js');
+
+    // Extensionless / WebP sticker must set stickerNeedsCache=true and retain all candidate URLs
+    const webpSticker = normalizeImMessage({
+      serverMessageId: '77290001',
+      messageType: 5,
+      senderUid: '20001',
+      content: {
+        aweType: 501,
+        sticker_id: 'stk_9988',
+        display_name: '哈哈',
+        width: 240,
+        height: 240,
+        url: { url_list: ['https://p3-im-sign.byteimg.com/tos-cn-i-xxx/a~tplv-obj.awebp', 'https://p9-im-sign.byteimg.com/tos-cn-i-xxx/a~tplv-obj.webp'] }
+      }
+    }, { selfUid: '10001' });
+    assert.equal(webpSticker.kind, 'sticker');
+    assert.equal(webpSticker.stickerKey, 'imstk_stk_9988');
+    assert.equal(webpSticker.stickerUrls.length, 2);
+    assert.equal(webpSticker.stickerSrc, '');
+    assert.equal(webpSticker.stickerNeedsCache, true);
+
+    // When already cached on disk, lookupCache returns file:// immediately with stickerNeedsCache=false
+    const cachedSticker = normalizeImMessage({
+      serverMessageId: '77290002',
+      messageType: 5,
+      senderUid: '20001',
+      content: {
+        aweType: 501,
+        sticker_id: 'stk_9988',
+        url: { url_list: ['https://p3-im-sign.byteimg.com/tos-cn-i-xxx/a~tplv-obj.awebp'] }
+      }
+    }, {
+      selfUid: '10001',
+      lookupCache: (k) => (k === 'imstk_stk_9988' ? 'file:///tmp/dy_img/imstk_stk_9988.png' : '')
+    });
+    assert.equal(cachedSticker.stickerSrc, 'file:///tmp/dy_img/imstk_stk_9988.png');
+    assert.equal(cachedSticker.stickerNeedsCache, false);
+
+    // Direct .png in static_url beats animated .webp in url
+    const mixedSticker = normalizeImMessage({
+      serverMessageId: '77290003',
+      messageType: 5,
+      senderUid: '10001',
+      content: {
+        aweType: 507,
+        url: { url_list: ['https://p3.douyinpic.com/anim.awebp'] },
+        static_url: { url_list: ['https://p3.douyinpic.com/still.png'] }
+      }
+    }, { selfUid: '10001' });
+    assert.equal(mixedSticker.stickerUrl, 'https://p3.douyinpic.com/still.png');
+    assert.equal(mixedSticker.stickerSrc, 'https://p3.douyinpic.com/still.png');
+    assert.equal(mixedSticker.stickerNeedsCache, false);
+
+    // isConvUnread checks peer index > server readIndex and honors local read watermark
+    const unreadConv = {
+      settingInfo: { readIndex: '1000020' },
+      lastMessage: { senderUid: '20001', indexInConversationStr: '1000025' }
+    };
+    assert.equal(isConvUnread(unreadConv, '10001', ''), true);
+    assert.equal(isConvUnread(unreadConv, '10001', '1000025'), false);
+    assert.equal(isConvUnread({
+      settingInfo: { readIndex: '1000020' },
+      lastMessage: { senderUid: '10001', indexInConversationStr: '1000030' }
+    }, '10001', ''), false);
+    assert.equal(isConvUnread({
+      settingInfo: { readIndex: '0' },
+      lastMessage: { senderUid: '20001', indexInConversationStr: '1000030' }
+    }, '10001', ''), false);
+
+    // Native dyhttp.c animated WebP extractor present
+    const dyhttpSrc = fs.readFileSync(path.join(ROOT, 'native/csrc/dyhttp.c'), 'utf8');
+    assert.ok(dyhttpSrc.includes('extract_webp_first_frame'), 'dyhttp.c includes animated WebP first-frame extractor');
+  });
+
+  await test('perf: applyImReadReceipts preserves array ref when unchanged, fast varints & dyhttp pool', async () => {
+    const { applyImReadReceipts } = await import('../src/services/douyin/normalize.js');
+    const { varintEncodeStr, readVarintPair, compareDecStr } = await import('../src/services/douyin/protobuf.js');
+
+    const msgs = [
+      { key: '1', isMe: true, kind: 'text', indexInConversationStr: '100', serverMessageId: '501', readReceiptText: '已读', readReceiptShowAvatar: true, readReceiptUnread: false }
+    ];
+    const unchanged = applyImReadReceipts(msgs, {
+      selfUid: '10001',
+      isGroup: false,
+      readIndexes: [{ userId: '20001', index: '100' }]
+    });
+    assert.equal(unchanged, msgs, 'applyImReadReceipts must return same array reference when nothing changed');
+
+    // Fast-path + 64-bit exact varint roundtrip
+    for (const v of ['0', '1', '127', '128', '16384', '9007199254740991', '7677931333657575461', '18446744073709551615']) {
+      const enc = varintEncodeStr(v);
+      const dec = readVarintPair(enc, 0);
+      assert.equal(dec.str, v, `varint roundtrip mismatch for ${v}`);
+      assert.equal(dec.next, enc.length);
+    }
+
+    assert.equal(compareDecStr('000123', '123'), 0);
+    assert.equal(compareDecStr('7677931333657575461', '7677931333657575460'), 1);
+    assert.equal(compareDecStr('99', '100'), -1);
+
+    const dyhttpSrc = fs.readFileSync(path.join(ROOT, 'native/csrc/dyhttp.c'), 'utf8');
+    assert.ok(dyhttpSrc.includes('curl_global_init'), 'dyhttp calls curl_global_init');
+    assert.ok(dyhttpSrc.includes('curl_share_init'), 'dyhttp shares DNS/TLS cache');
+    assert.ok(dyhttpSrc.includes('CURLOPT_XFERINFOFUNCTION'), 'dyhttp supports abortable curl transfers');
+    assert.ok(dyhttpSrc.includes('DYIMG_FFMPEG_TIMEOUT_MS'), 'dyhttp enforces ffmpeg conversion timeout');
+    assert.ok(dyhttpSrc.includes('cancelCacheImage'), 'dyhttp exports cancelCacheImage');
+  });
+
   console.log(`\nUnit tests complete: ${passed} passed, ${failed} failed.`);
   if (failed > 0) process.exit(1);
 }

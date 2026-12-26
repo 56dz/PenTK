@@ -25,6 +25,7 @@ import {
   varintEncodeStr,
   buildImEnvelope,
   parseProto,
+  parsePbStringMap,
   parseImResponse,
   parseOneMessage,
   firstField,
@@ -339,6 +340,7 @@ export class DouyinClient {
     this.qrToken = '';
     this.lastRiskData = null;
     this.bootstrapped = false;
+    this._emojiListCache = null;
   }
 
   loadCookies(cookies) {
@@ -444,7 +446,8 @@ export class DouyinClient {
         headers: h,
         body: curPayload,
         timeoutMs: o.timeoutMs || 20000,
-        binaryResp: !!o.binaryResp
+        binaryResp: !!o.binaryResp,
+        discardBody: !!o.discardBody
       });
       this.jar.absorb(res, fullUrl);
       const hm = res.headersMap || {};
@@ -499,25 +502,35 @@ export class DouyinClient {
 
   async ensureUifid(force) {
     if (!force && this.jar.uifid) return this.jar.uifid;
-    try {
-      await this.request('POST', 'https://live.douyin.com/', {
-        host: 'live.douyin.com',
-        referer: 'https://live.douyin.com/',
-        bodyRaw: '',
-        timeoutMs: 10000
-      });
-    } catch (e) { /* try GET fallback below */ }
-    if (!this.jar.uifid) {
+    if (this._uifidPromise && !force) return this._uifidPromise;
+    const self = this;
+    const p = (async function () {
       try {
-        await this.request('GET', 'https://live.douyin.com/', {
+        await self.request('POST', 'https://live.douyin.com/', {
           host: 'live.douyin.com',
           referer: 'https://live.douyin.com/',
-          headers: { 'Accept': 'text/html,*/*' },
-          timeoutMs: 12000
+          bodyRaw: '',
+          timeoutMs: 10000,
+          discardBody: true
         });
-      } catch (e) { /* non-fatal */ }
-    }
-    return this.jar.uifid;
+      } catch (e) { /* try GET fallback below */ }
+      if (!self.jar.uifid) {
+        try {
+          await self.request('GET', 'https://live.douyin.com/', {
+            host: 'live.douyin.com',
+            referer: 'https://live.douyin.com/',
+            headers: { 'Accept': 'text/html,*/*' },
+            timeoutMs: 12000,
+            discardBody: true
+          });
+        } catch (e) { /* non-fatal */ }
+      }
+      return self.jar.uifid;
+    })().finally(function () {
+      if (self._uifidPromise === p) self._uifidPromise = null;
+    });
+    this._uifidPromise = p;
+    return p;
   }
 
   async getJson(path, params, opts) {
@@ -631,7 +644,8 @@ export class DouyinClient {
     try {
       await this.request('GET', 'https://www.douyin.com/jingxuan', {
         referer: 'https://www.douyin.com/',
-        timeoutMs: 12000
+        timeoutMs: 12000,
+        discardBody: true
       });
     } catch (e) { /* non-fatal warmup */ }
     try {
@@ -1030,6 +1044,71 @@ export class DouyinClient {
     });
   }
 
+  async getMobileFeed(opts) {
+    const o = opts || {};
+    const maxCursor = o.maxCursor || 0;
+    const pullType = o.pullType !== undefined ? o.pullType : (maxCursor ? 2 : 0);
+    const params = {
+      type: 0,
+      max_cursor: maxCursor,
+      min_cursor: -1,
+      count: o.count || 6,
+      pull_type: pullType,
+      aid: 1128,
+      version_code: 310600,
+      device_platform: 'android',
+      os_version: 13,
+      resolution: '1080*2400',
+      dpi: 420,
+      feed_style: 0
+    };
+    const qs = serializeQuery(params);
+    const headers = {
+      'User-Agent': 'com.ss.android.ugc.aweme/310601 (Linux; U; Android 13; zh_CN; Pixel 7; Build/TQ3A.230901.001; Cronet/TTNetVersion:b4d74d15)',
+      'Accept': 'application/json'
+    };
+    // Explicitly forward Douyin session cookies across domain (jar.cookieHeaderFor filters out .douyin.com).
+    const cookieStr = this.jar.toString();
+    if (cookieStr) headers.Cookie = cookieStr;
+
+    const endpoints = [
+      'https://api5-normal-c-hl.amemv.com/aweme/v1/feed/',
+      'https://aweme.snssdk.com/aweme/v1/feed/'
+    ];
+    let lastData = null;
+    let lastErr = null;
+    for (let i = 0; i < endpoints.length; i++) {
+      try {
+        const res = await dyHttpRequest({
+          method: 'GET',
+          url: endpoints[i] + '?' + qs,
+          headers: headers,
+          timeoutMs: 18000
+        });
+        const parsed = safeJsonParse(res && res.body);
+        if (!parsed.ok || !parsed.data || typeof parsed.data !== 'object') {
+          lastErr = new DouyinApiError(
+            'Mobile feed返回非JSON (HTTP ' + (res ? res.status : 0) + ')',
+            res ? res.status : 0,
+            String((res && res.body) || '').slice(0, 120)
+          );
+          continue;
+        }
+        const data = parsed.data;
+        lastData = data;
+        const list = Array.isArray(data.aweme_list) ? data.aweme_list : [];
+        if (Number(data.status_code) === 0 && list.length > 0) {
+          return data;
+        }
+        lastErr = null;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    if (lastData) return lastData;
+    throw lastErr || new DouyinApiError('Mobile feed请求失败', 0, '');
+  }
+
   /* ---------------- Search (Hot Board / Suggest / General / Video / User) ---------------- */
   async getHotSearch(opts) {
     const o = opts || {};
@@ -1237,6 +1316,49 @@ export class DouyinClient {
     });
   }
 
+  async getEmojiList() {
+    if (this._emojiListCache) return this._emojiListCache;
+    const qs = '?device_platform=webapp&aid=6383&channel=channel_pc_web';
+    const urls = [
+      'https://www.douyin.com/aweme/v1/web/emoji/list' + qs,
+      'https://www-hj.douyin.com/aweme/v1/web/emoji/list' + qs,
+      'https://www.douyin.com/aweme/v1/web/emoji/list'
+    ];
+    let lastData = null;
+    let lastErr = null;
+    for (let i = 0; i < urls.length; i++) {
+      try {
+        const res = await this.request('GET', urls[i], {
+          referer: 'https://www.douyin.com/',
+          headers: { 'Accept': 'application/json, text/plain, */*' },
+          timeoutMs: 15000
+        });
+        const parsed = safeJsonParse(res && res.body);
+        if (!parsed.ok || !parsed.data || typeof parsed.data !== 'object') {
+          lastErr = new DouyinApiError(
+            'Emoji list返回非JSON (HTTP ' + (res ? res.status : 0) + ')',
+            res ? res.status : 0,
+            String((res && res.body) || '').slice(0, 120)
+          );
+          continue;
+        }
+        const data = parsed.data;
+        lastData = data;
+        const list = Array.isArray(data.emoji_list)
+          ? data.emoji_list
+          : ((data.data && Array.isArray(data.data.emoji_list)) ? data.data.emoji_list : null);
+        if (list && list.length > 0) {
+          this._emojiListCache = data;
+          return data;
+        }
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    if (lastData) return lastData;
+    throw lastErr || new DouyinApiError('获取表情列表失败', 0, '');
+  }
+
   /* ---------------- Write ops (www-hj.douyin.com + body-signed a_bogus + MFA decision) ---------------- */
   parseVerifyDecision(res) {
     const hm = (res && res.headersMap) || {};
@@ -1250,8 +1372,15 @@ export class DouyinClient {
   hasMfaDecision(res, j) {
     const hm = (res && res.headersMap) || {};
     if (hm['x-tt-verify-passport-decision']) return true;
-    const s = JSON.stringify(j || {});
-    return s.indexOf('"account_flow":"verify"') >= 0 || s.indexOf('"verify_ways"') >= 0;
+    const rawBody = res && typeof res.body === 'string' ? res.body : '';
+    if (rawBody) {
+      return rawBody.indexOf('"account_flow":"verify"') >= 0 || rawBody.indexOf('"verify_ways"') >= 0;
+    }
+    if (!j || typeof j !== 'object') return false;
+    if (j.account_flow === 'verify' || j.verify_ways) return true;
+    const d = j.data;
+    if (d && typeof d === 'object' && (d.account_flow === 'verify' || d.verify_ways)) return true;
+    return false;
   }
 
   async _postWriteAction(path, form, opts) {
@@ -1616,7 +1745,18 @@ export class DouyinClient {
         coreInfo = {
           name: strField(firstField(ci, 5, '')),
           desc: strField(firstField(ci, 6, '')),
-          icon: strField(firstField(ci, 7, ''))
+          icon: strField(firstField(ci, 7, '')),
+          ext: parsePbStringMap(ci[11])
+        };
+      }
+      let settingInfo = null;
+      const f51 = firstField(c, 51);
+      if (f51 instanceof Uint8Array) {
+        const si = parseProto(f51);
+        settingInfo = {
+          minIndex: idField(si[4]),
+          readIndex: idField(si[5]),
+          ext: parsePbStringMap(si[9])
         };
       }
       conversations.push({
@@ -1626,6 +1766,7 @@ export class DouyinClient {
         ticket: strField(firstField(c, 4, '')),
         participants: participants,
         coreInfo: coreInfo,
+        settingInfo: settingInfo,
         lastMessage: lastRaw instanceof Uint8Array ? parseOneMessage(lastRaw) : null
       });
     }
@@ -1925,6 +2066,93 @@ export class DouyinClient {
     return p.ok ? p.data : null;
   }
 
+  async imGetReadIndex(conv, opts) {
+    const o = opts || {};
+    const c = conv || {};
+    const convId = String(c.conversationId || o.conversationId || '');
+    const convShortId = String(c.conversationShortId || o.conversationShortId || '0');
+    const convType = Number(c.conversationType || o.conversationType) || 1;
+    if (!convId && (!convShortId || convShortId === '0')) {
+      return { indexes: [] };
+    }
+    const parts = [
+      pbInt(1, convShortId, true),
+      pbInt(2, convType, true),
+      pbStr(3, convId)
+    ];
+    const uids = Array.isArray(o.userIds) ? o.userIds : [];
+    for (let i = 0; i < uids.length; i++) {
+      const uid = String(uids[i] || '').trim();
+      if (uid && /^\d+$/.test(uid)) parts.push(pbInt(4, uid, true));
+    }
+    const inbox = o.inboxType !== undefined ? o.inboxType : 1;
+    const payload = buildImEnvelope(2000, inbox, concatBytes(parts), this.ua);
+    const cmdBody = await this.imPost('/v3/conversation/get_read_index', payload, 2000);
+    const indexes = [];
+    const list = asList(cmdBody[1]);
+    for (let i = 0; i < list.length; i++) {
+      const raw = list[i];
+      if (!(raw instanceof Uint8Array)) continue;
+      const p = parseProto(raw);
+      indexes.push({
+        userId: idField(p[1]),
+        secUid: strField(firstField(p, 2, '')),
+        index: idField(p[3]),
+        indexV2: idField(p[4]),
+        indexMin: idField(p[5]),
+        groupIndex: idField(p[6])
+      });
+    }
+    return { indexes: indexes };
+  }
+
+  async imMarkConversationRead(conv, opts) {
+    const o = opts || {};
+    const c = conv || {};
+    const convId = String(c.conversationId || o.conversationId || '');
+    const convShortId = String(c.conversationShortId || o.conversationShortId || '0');
+    const convType = Number(c.conversationType || o.conversationType) || 1;
+    const readIdx = String(o.readIndex || '0');
+    if (!convId || !readIdx || readIdx === '0') return { ok: false };
+    const parts = [
+      pbStr(1, convId),
+      pbInt(2, convShortId, true),
+      pbInt(3, convType, true),
+      pbInt(4, readIdx, true),
+      pbInt(5, 0, true)
+    ];
+    const ticket = String(c.ticket || o.ticket || '');
+    if (ticket) parts.push(pbStr(9, ticket));
+    const smid = String(o.serverMessageId || '');
+    if (smid && /^\d+$/.test(smid)) parts.push(pbInt(10, smid, true));
+    const inbox = o.inboxType !== undefined ? o.inboxType : 1;
+    const payload = buildImEnvelope(2002, inbox, concatBytes(parts), this.ua, null, 604);
+    await this.imPost('/v3/conversation/mark_read', payload, 2002);
+    return { ok: true };
+  }
+
+  async imCheckMsgReadSwitch(msgEntries) {
+    if (!Array.isArray(msgEntries) || msgEntries.length === 0) return null;
+    const params = this.commonParams({});
+    const qstr = buildSignedQuery(params, this.ua, { host: 'www.douyin.com' });
+    const res = await this.request('POST', 'https://www.douyin.com/aweme/v1/web/im_communication/msg_read_switch/?' + qstr, {
+      body: JSON.stringify({
+        msg_ids: msgEntries,
+        is_retry: false,
+        source: 'msg_tab'
+      }),
+      host: 'www.douyin.com',
+      referer: 'https://www.douyin.com/chat?isPopup=1',
+      headers: {
+        'Content-Type': 'application/json; charset=UTF-8',
+        'Accept': 'application/json, text/plain, */*',
+        'Origin': 'https://www.douyin.com'
+      }
+    });
+    const p = safeJsonParse(res.body);
+    return p.ok ? p.data : null;
+  }
+
   async imSendTextMessage(opts) {
     const o = opts || {};
     const identity = await this.imGetIdentitySecurityToken();
@@ -1969,7 +2197,16 @@ export class DouyinClient {
     if (errCode !== 0) {
       return { ok: false, errorCode: errCode, errorDesc: strField(firstField(env, 4, '')) };
     }
-    return { ok: true, clientMsgId: clientMsgId };
+    let serverMessageId = '';
+    const bodyWrap = firstField(env, 6);
+    if (bodyWrap instanceof Uint8Array) {
+      const cmdRaw = firstField(parseProto(bodyWrap), 100);
+      if (cmdRaw instanceof Uint8Array) {
+        const resp = parseProto(cmdRaw);
+        serverMessageId = idField(resp[1]);
+      }
+    }
+    return { ok: true, clientMsgId: clientMsgId, serverMessageId: serverMessageId };
   }
 }
 
@@ -2007,32 +2244,57 @@ function isH265Gear(br) {
 
 export function extractVideoPlayUrls(aweme) {
   const video = (aweme && aweme.video) || {};
-  const out = [];
+  const isPhotoPost = !!(aweme && (
+    Number(aweme.aweme_type) === 68 ||
+    (Array.isArray(aweme.images) && aweme.images.length > 0 && !video.duration)
+  ));
+  if (isPhotoPost) return [];
+
+  const h264Out = [];
+  const h265Out = [];
   if (Array.isArray(video.bit_rate) && video.bit_rate.length > 0) {
-    const h264Only = video.bit_rate.filter(function (b) { return !isH265Gear(b); });
-    const src = h264Only.length > 0 ? h264Only : video.bit_rate;
-    const sorted = src.slice().sort(function (a, b) {
-      const aw = (a.play_addr && a.play_addr.width) || 0;
-      const bw = (b.play_addr && b.play_addr.width) || 0;
+    const sorted = video.bit_rate.slice().sort(function (a, b) {
+      const aw = (a && a.play_addr && a.play_addr.width) || 0;
+      const bw = (b && b.play_addr && b.play_addr.width) || 0;
       return bw - aw;
     });
     for (let i = 0; i < sorted.length; i++) {
       const br = sorted[i];
-      const list = (br.play_addr && Array.isArray(br.play_addr.url_list)) ? br.play_addr.url_list : [];
+      const list = (br && br.play_addr && Array.isArray(br.play_addr.url_list)) ? br.play_addr.url_list : [];
       const urls = sortPlayableUrls(list);
       if (urls.length === 0) continue;
-      out.push({
+      const h265 = isH265Gear(br);
+      const entry = {
         gear: br.gear_name || 'default',
         bitRate: Number(br.bit_rate) || 0,
         width: Number(br.play_addr && br.play_addr.width) || Number(video.width) || 720,
         height: Number(br.play_addr && br.play_addr.height) || Number(video.height) || 1280,
         durationMs: Number(video.duration) || 0,
-        isH265: isH265Gear(br),
+        isH265: h265,
         urls: urls,
         cdnUrl: urls[0]
+      };
+      if (h265) h265Out.push(entry);
+      else h264Out.push(entry);
+    }
+  }
+  // Mobile App feed often puts only H.265 in bit_rate while providing clean H.264 in play_addr_h264
+  if (video.play_addr_h264 && Array.isArray(video.play_addr_h264.url_list) && video.play_addr_h264.url_list.length > 0) {
+    const h264Urls = sortPlayableUrls(video.play_addr_h264.url_list);
+    if (h264Urls.length > 0) {
+      h264Out.push({
+        gear: 'h264',
+        bitRate: 0,
+        width: Number(video.play_addr_h264.width) || Number(video.width) || 576,
+        height: Number(video.play_addr_h264.height) || Number(video.height) || 1024,
+        durationMs: Number(video.duration) || 0,
+        isH265: false,
+        urls: h264Urls,
+        cdnUrl: h264Urls[0]
       });
     }
   }
+  const out = h264Out.concat(h265Out);
   // Fallback play_addr
   if (video.play_addr && Array.isArray(video.play_addr.url_list) && video.play_addr.url_list.length > 0) {
     const fbUrls = sortPlayableUrls(video.play_addr.url_list);
@@ -2043,7 +2305,7 @@ export function extractVideoPlayUrls(aweme) {
         width: Number(video.width) || 720,
         height: Number(video.height) || 1280,
         durationMs: Number(video.duration) || 0,
-        isH265: false,
+        isH265: Number(video.is_h265) === 1,
         urls: fbUrls,
         cdnUrl: fbUrls[0]
       });

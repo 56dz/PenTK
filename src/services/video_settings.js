@@ -2,11 +2,22 @@
 import { getJson, setJson, KEYS } from './storage.js';
 
 export const DEFAULT_VIDEO_SETTINGS = {
-  quality: '720p',          // '540p' | '720p' | '1080p'
-  autoPlayNext: true,       // Douyin-style auto-advance on video end
-  autoRotatePortrait: false,// Default landscape theater; toggleable to 90° vertical grip
-  fpsCap: 0                 // 0 (unlimited) | 30 | 60
+  quality: '720p',            // '540p' | '720p' | '1080p'
+  autoPlayNext: true,         // Douyin-style auto-advance on video end
+  autoRotatePortrait: false,  // Default landscape theater; toggleable to 90° vertical grip
+  fpsCap: 0,                  // 0 (unlimited) | 30 | 60
+  uiMode: 'landscape',        // 'landscape' | 'portrait'
+  uiModeChosen: false,        // false triggers first-run orientation picker modal
+  portraitFilter: 'portrait_only' // 'portrait_only' | 'all'
 };
+
+export function normalizeUiMode(v) {
+  return v === 'portrait' ? 'portrait' : 'landscape';
+}
+
+export function normalizePortraitFilter(v) {
+  return v === 'all' ? 'all' : 'portrait_only';
+}
 
 export function normalizeVideoSettings(raw) {
   const o = raw && typeof raw === 'object' ? raw : {};
@@ -16,7 +27,10 @@ export function normalizeVideoSettings(raw) {
     quality: q,
     autoPlayNext: o.autoPlayNext !== false,
     autoRotatePortrait: o.autoRotatePortrait === true,
-    fpsCap: fps
+    fpsCap: fps,
+    uiMode: normalizeUiMode(o.uiMode),
+    uiModeChosen: o.uiModeChosen === true,
+    portraitFilter: normalizePortraitFilter(o.portraitFilter)
   };
 }
 
@@ -31,6 +45,22 @@ export function saveVideoSettings(s) {
 
 export function isAutoRotatePortrait(s) {
   return !!(s && s.autoRotatePortrait === true);
+}
+
+export function isPortraitUi(s) {
+  return !!(s && s.uiMode === 'portrait');
+}
+
+export function shouldShowModePicker(s) {
+  return !(s && s.uiModeChosen === true);
+}
+
+export function nextUiMode(cur) {
+  return cur === 'portrait' ? 'landscape' : 'portrait';
+}
+
+export function nextPortraitFilter(cur) {
+  return cur === 'all' ? 'portrait_only' : 'all';
 }
 
 export function videoFpsCapFor(s) {

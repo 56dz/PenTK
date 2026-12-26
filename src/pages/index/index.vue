@@ -1,6 +1,64 @@
 <template>
+  <!-- Top-level Portrait QR Login & SMS MFA page (90° vertical grip) -->
+  <div v-if="loginModal.visible && isPortraitMode" class="dy-pt-root">
+    <div class="dy-pt-canvas" :style="L.pt.ptFullCanvas">
+      <div class="dy-pt-page dy-pt-page-in">
+        <div class="dy-pt-topbar" :style="ptTopBarStyle">
+          <div class="dy-pt-back-btn" @click="onCloseLogin">
+            <image class="dy-pt-back-icon" :src="icons.back" resize="contain"></image>
+            <text class="dy-pt-back-text">返回</text>
+          </div>
+          <div class="dy-pt-toptitle-box">
+            <text class="dy-pt-toptitle">{{ loginModal.step === 'mfa' ? (loginModal.mfaTitle || '短信验证') : '扫码登录' }}</text>
+          </div>
+          <div class="dy-pt-back-spacer"></div>
+        </div>
+        <scroller class="dy-pt-scroll">
+          <div v-if="loginModal.step === 'qr'" class="dy-pt-login-body">
+            <div class="dy-pt-login-brand">
+              <image class="dy-pt-login-logo" :src="icons.logo" resize="contain"></image>
+              <text class="dy-pt-login-title">扫码登录抖音</text>
+            </div>
+            <div class="dy-pt-qr-box">
+              <image v-if="loginModal.qrPath" class="dy-pt-qr-img" :src="loginModal.qrPath" resize="contain"></image>
+              <text v-if="!loginModal.qrPath" class="dy-pt-qr-wait">{{ loginModal.statusText }}</text>
+            </div>
+            <text class="dy-pt-login-status">{{ loginModal.statusText }}</text>
+            <text class="dy-pt-login-hint">{{ loginModal.hintText }}</text>
+            <div class="dy-pt-login-actions">
+              <div class="dy-pt-btn dy-pt-btn-block" @click="onRefreshQr">
+                <text class="dy-pt-btn-txt">刷新二维码</text>
+              </div>
+              <div class="dy-pt-btn dy-pt-btn-dim dy-pt-btn-block" @click="onImportCookie">
+                <text class="dy-pt-btn-txt">导入 Cookie</text>
+              </div>
+            </div>
+          </div>
+          <div v-if="loginModal.step === 'mfa'" class="dy-pt-login-body">
+            <div class="dy-pt-login-brand">
+              <image class="dy-pt-login-logo" :src="icons.logo" resize="contain"></image>
+              <text class="dy-pt-login-title">{{ loginModal.mfaTitle || '短信二次验证' }}</text>
+            </div>
+            <text class="dy-pt-login-status">{{ loginModal.statusText }}</text>
+            <div class="dy-pt-code-box">
+              <text class="dy-pt-code-text">{{ loginModal.smsDisplay }}</text>
+            </div>
+            <div class="dy-pt-btn dy-pt-btn-block" @click="onSendMfaSms">
+              <text class="dy-pt-btn-txt">发送验证码</text>
+            </div>
+            <div class="dy-pt-keypad-grid">
+              <div v-for="k in mfaKeys" :key="'pt-' + k.id" :class="k.ptCls" @click="onMfaKey(k.val)">
+                <text class="dy-pt-key-text">{{ k.label }}</text>
+              </div>
+            </div>
+          </div>
+        </scroller>
+      </div>
+    </div>
+  </div>
+
   <!-- Top-level Douyin Web QR Login & SMS MFA page (v-if replacement, no absolute overlays on Falcon) -->
-  <div v-if="loginModal.visible" class="dy-login-page">
+  <div v-else-if="loginModal.visible" class="dy-login-page">
     <div class="dy-login-card">
       <div v-if="loginModal.step === 'qr'" class="dy-qr-box">
         <image v-if="loginModal.qrPath" class="dy-qr-img" :src="loginModal.qrPath" resize="contain"></image>
@@ -45,7 +103,67 @@
     </div>
   </div>
 
+  <!-- Top-level First-Run Orientation Preference Picker -->
+  <div v-else-if="showModePicker" class="dy-picker-page">
+    <div class="dy-picker-head">
+      <image class="dy-picker-logo" :src="icons.logo" resize="contain"></image>
+      <text class="dy-picker-title">选择界面偏好</text>
+      <text class="dy-picker-sub">后续可随时在「设置」或顶部按钮一键切换横竖屏</text>
+    </div>
+    <div class="dy-picker-cards">
+      <div class="dy-picker-card dy-picker-card-hot" @click="onPickUiMode('portrait')">
+        <div class="dy-picker-card-top">
+          <div class="dy-picker-title-row">
+            <div class="dy-picker-icon-pt"></div>
+            <text class="dy-picker-card-title">竖屏模式</text>
+          </div>
+          <div class="dy-picker-badge">
+            <text class="dy-picker-badge-text">推荐</text>
+          </div>
+        </div>
+        <div class="dy-picker-desc-box">
+          <text class="dy-picker-card-desc">竖握词典笔刷短视频与图文，仿手机抖音体验</text>
+        </div>
+        <div class="dy-picker-card-cta dy-picker-card-cta-rose">
+          <text class="dy-picker-cta-text">选择竖屏</text>
+        </div>
+      </div>
+      <div class="dy-picker-card" @click="onPickUiMode('landscape')">
+        <div class="dy-picker-card-top">
+          <div class="dy-picker-title-row">
+            <div class="dy-picker-icon-ld"></div>
+            <text class="dy-picker-card-title">横屏模式</text>
+          </div>
+        </div>
+        <div class="dy-picker-desc-box">
+          <text class="dy-picker-card-desc">横握大屏浏览，仿抖音网页版经典剧场布局</text>
+        </div>
+        <div class="dy-picker-card-cta dy-picker-card-cta-dim">
+          <text class="dy-picker-cta-text">选择横屏</text>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Top-level Fullscreen Launch Splash (100vw x 100vh) -->
+  <div v-else-if="bootSplash && isPortraitMode" class="dy-pt-root">
+    <div class="dy-pt-canvas dy-pt-canvas-dark" :style="L.pt.ptFullCanvas">
+      <div class="dy-pt-splash">
+        <image class="dy-pt-splash-logo" :src="icons.logo" resize="contain"></image>
+        <text class="dy-pt-splash-slogan">抖音记录美好生活</text>
+        <text class="dy-pt-splash-status">{{ bootSplashText }}</text>
+        <div v-if="bootSplashError" class="dy-pt-splash-actions">
+          <div class="dy-pt-btn" @click="onRetryBoot">
+            <text class="dy-pt-btn-txt">重试</text>
+          </div>
+          <div class="dy-pt-btn dy-pt-btn-dim" @click="onSkipBootSplash">
+            <text class="dy-pt-btn-txt">进入应用</text>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div v-else-if="bootSplash" class="dy-splash-page">
     <image class="dy-splash-logo" :src="icons.logo" resize="contain"></image>
     <text class="dy-splash-slogan">抖音记录美好生活</text>
@@ -56,6 +174,837 @@
       </div>
       <div class="dy-btn" @click="onSkipBootSplash">
         <text class="dy-btn-text dy-btn-text-dim">进入应用</text>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== PORTRAIT MODE (90° VERTICAL GRIP) ==================== -->
+  <div v-else-if="isPortraitMode && mode === 'play' && !ptSubPage" :class="holeVisible ? 'dy-pt-root dy-pt-root-live' : 'dy-pt-root'">
+    <!-- Slot 1 (Normal Feed): Bottom Info Strip + Nav Bar -->
+    <div v-if="!showDrawer" class="dy-pt-slot-cinema" :style="L.pt.ptBottomSlot">
+      <div class="dy-pt-inner" :style="L.pt.ptBottomInner">
+        <div class="dy-pt-info" :style="L.pt.ptInfoStrip">
+          <div :key="'pt-in-' + stageAnimKey" :class="ptInfoAnimClass">
+            <div v-if="toastText" class="dy-pt-toast">
+              <text class="dy-pt-toast-text">{{ toastText }}</text>
+            </div>
+            <div class="dy-pt-info-head">
+              <div class="dy-pt-author-btn" @click="onOpenCurrentAuthor">
+                <text class="dy-pt-author">{{ ptAuthorText }}</text>
+              </div>
+              <div v-if="curItem.isImages" class="dy-pt-kind-tag">
+                <text class="dy-pt-kind-text">图文 {{ photoIndexText }}</text>
+              </div>
+            </div>
+            <div class="dy-pt-desc-box">
+              <text class="dy-pt-desc">{{ ptDescText }}</text>
+            </div>
+            <div v-if="curItem.isImages" class="dy-pt-seg-wrap">
+              <div class="dy-pt-seg-row">
+                <div v-for="seg in photoSegments" :key="seg.idx" :class="seg.active ? 'dy-pt-seg dy-pt-seg-on' : 'dy-pt-seg'"></div>
+              </div>
+              <div class="dy-pt-bgm-row">
+                <text class="dy-pt-bgm-text">{{ photoStatusText }}</text>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="dy-pt-nav dy-pt-nav-cinema" :style="L.pt.ptNavBar">
+          <div v-for="t in ptNavTabs" :key="t.id" class="dy-pt-nav-item" @click="selectPtTab(t.id)">
+            <text :class="tab === t.id ? 'dy-pt-nav-text dy-pt-nav-text-on' : 'dy-pt-nav-text'">{{ t.label }}</text>
+            <div :class="tab === t.id ? 'dy-pt-nav-dot' : 'dy-pt-nav-dot-off'"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Slot 1 (Sheet Mode): Bottom Sheet Comments / Share -->
+    <div v-if="showDrawer" class="dy-pt-slot-sheet" :style="L.pt.ptSheetSlot">
+      <div class="dy-pt-sheet" :style="L.pt.ptSheetInner">
+        <div :key="'pt-sh-' + drawerAnimKey" :class="ptSheetAnimClass">
+          <div class="dy-pt-sheet-grab-row" @click="onCloseDrawer">
+            <div class="dy-pt-sheet-grab"></div>
+          </div>
+          <div class="dy-pt-sheet-head">
+            <div class="dy-pt-sheet-spacer"></div>
+            <text class="dy-pt-sheet-title">{{ ptSheetTitle }}</text>
+            <div class="dy-pt-sheet-close" @click="onCloseDrawer">
+              <image class="dy-pt-sheet-close-icon" :src="icons.close" resize="contain"></image>
+            </div>
+          </div>
+
+          <scroller v-if="drawerMode === 'cmt'" class="dy-pt-sheet-body">
+            <div v-for="c in comments" :key="c.cid" class="dy-pt-cmt-item">
+              <image v-if="c.avatar" class="dy-pt-cmt-avatar" :src="c.avatar" resize="cover"></image>
+              <image v-if="!c.avatar" class="dy-pt-cmt-avatar" :src="icons.logo" resize="contain"></image>
+              <div class="dy-pt-cmt-main">
+                <div class="dy-pt-cmt-head">
+                  <text class="dy-pt-cmt-nick">{{ c.nick }}</text>
+                  <div class="dy-pt-cmt-digg-row">
+                    <image class="dy-pt-cmt-heart" :src="icons.heart" resize="contain"></image>
+                    <text v-if="c.diggCount > 0" class="dy-pt-cmt-digg">{{ c.diggText }}</text>
+                  </div>
+                </div>
+                <text v-if="!c.hasEmoji && c.text" class="dy-pt-cmt-text">{{ c.text }}</text>
+                <div v-if="c.hasEmoji" class="dy-pt-cmt-rich">
+                  <div v-for="tk in c.tokens" :key="tk.tid">
+                    <text v-if="tk.type === 'text'" class="dy-pt-cmt-rich-txt">{{ tk.text }}</text>
+                    <image v-if="tk.type === 'emoji' && tk.src" class="dy-pt-cmt-emoji" :src="tk.src" resize="contain"></image>
+                    <text v-if="tk.type === 'emoji' && !tk.src" class="dy-pt-cmt-rich-txt">{{ tk.name }}</text>
+                  </div>
+                </div>
+                <image v-if="c.stickerSrc" class="dy-pt-cmt-sticker" :src="c.stickerSrc" resize="contain"></image>
+                <div v-if="c.images && c.images.length > 0" class="dy-pt-cmt-imgs">
+                  <div v-for="im in c.images" :key="im.id">
+                    <image v-if="im.src" class="dy-pt-cmt-photo" :src="im.src" resize="cover"></image>
+                  </div>
+                </div>
+                <text v-if="c.metaText" class="dy-pt-cmt-meta">{{ c.metaText }}</text>
+                <div v-if="c.replyTotal > 0" class="dy-pt-cmt-reply-btn" @click="onToggleCommentReplies(c)">
+                  <text class="dy-pt-cmt-reply-text">{{ c.repliesOpen ? '— 收起回复' : (c.repliesLoading ? '— 加载中…' : ('— ' + c.replyBtnText)) }}</text>
+                </div>
+                <div v-if="c.repliesOpen && c.replies.length > 0" class="dy-pt-reply-box">
+                  <div v-for="rp in c.replies" :key="rp.cid" class="dy-pt-reply-item">
+                    <text class="dy-pt-cmt-nick">{{ rp.nick }}</text>
+                    <text v-if="!rp.hasEmoji && rp.text" class="dy-pt-cmt-text">{{ rp.text }}</text>
+                    <div v-if="rp.hasEmoji" class="dy-pt-cmt-rich">
+                      <div v-for="rtk in rp.tokens" :key="rtk.tid">
+                        <text v-if="rtk.type === 'text'" class="dy-pt-cmt-rich-txt">{{ rtk.text }}</text>
+                        <image v-if="rtk.type === 'emoji' && rtk.src" class="dy-pt-cmt-emoji" :src="rtk.src" resize="contain"></image>
+                        <text v-if="rtk.type === 'emoji' && !rtk.src" class="dy-pt-cmt-rich-txt">{{ rtk.name }}</text>
+                      </div>
+                    </div>
+                    <image v-if="rp.stickerSrc" class="dy-pt-cmt-sticker" :src="rp.stickerSrc" resize="contain"></image>
+                    <div v-if="rp.images && rp.images.length > 0" class="dy-pt-cmt-imgs">
+                      <div v-for="rim in rp.images" :key="rim.id">
+                        <image v-if="rim.src" class="dy-pt-cmt-photo" :src="rim.src" resize="cover"></image>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div v-if="comments.length === 0" class="dy-pt-empty">
+              <text class="dy-pt-empty-text">{{ cmtLoading ? '正在加载评论…' : (cmtError || '暂无评论') }}</text>
+            </div>
+            <div v-if="cmtHasMore" class="dy-pt-more-row">
+              <div class="dy-pt-more-btn" @click="loadMoreComments">
+                <text class="dy-pt-more-text">{{ cmtLoading ? '加载中…' : '展开更多评论' }}</text>
+              </div>
+            </div>
+          </scroller>
+
+          <div v-if="drawerMode === 'cmt'" class="dy-pt-sheet-foot">
+            <div class="dy-pt-input-hit" @click="onOpenCommentInput">
+              <text :class="cmtDraft ? 'dy-pt-input-text dy-pt-input-text-val' : 'dy-pt-input-text'">{{ cmtDraftDisplay }}</text>
+            </div>
+            <div :class="cmtDraft ? 'dy-pt-send-btn' : 'dy-pt-send-btn dy-pt-send-btn-dim'" @click="onSendComment">
+              <text :class="cmtDraft ? 'dy-pt-send-text' : 'dy-pt-send-text dy-pt-send-text-dim'">发送</text>
+            </div>
+          </div>
+
+          <div v-if="drawerMode === 'share' && shareNotice" class="dy-pt-share-notice">
+            <text class="dy-pt-share-notice-text">{{ shareNotice }}</text>
+          </div>
+
+          <div v-if="drawerMode === 'share' && loggedIn" class="dy-pt-share-search">
+            <div class="dy-pt-input-hit" @click="onOpenShareSearch">
+              <text :class="shareQuery ? 'dy-pt-input-text dy-pt-input-text-val' : 'dy-pt-input-text'">{{ ptShareSearchText }}</text>
+            </div>
+            <div v-if="shareQuery" class="dy-pt-sheet-close" @click="onClearShareSearch">
+              <image class="dy-pt-sheet-close-icon" :src="icons.close" resize="contain"></image>
+            </div>
+          </div>
+
+          <div v-if="drawerMode === 'share' && !loggedIn" class="dy-pt-empty dy-pt-empty-fill">
+            <text class="dy-pt-empty-text">登录后可将作品转发给好友</text>
+            <div class="dy-pt-btn" @click="onOpenLogin">
+              <text class="dy-pt-btn-txt">扫码登录</text>
+            </div>
+          </div>
+
+          <scroller v-if="drawerMode === 'share' && loggedIn" class="dy-pt-sheet-body">
+            <div v-for="f in filteredShareFriends" :key="f.key" class="dy-pt-share-row" @click="onSendShareVideo(f)">
+              <image v-if="f.avatar" class="dy-pt-share-avatar" :src="f.avatar" resize="cover"></image>
+              <image v-if="!f.avatar" class="dy-pt-share-avatar" :src="icons.logo" resize="contain"></image>
+              <div class="dy-pt-share-info">
+                <text class="dy-pt-share-name">{{ f.displayName }}</text>
+                <text class="dy-pt-share-sub">{{ f.subText }}</text>
+              </div>
+              <div :class="f.isSent ? 'dy-pt-share-btn dy-pt-share-btn-sent' : 'dy-pt-share-btn'">
+                <text class="dy-pt-share-btn-text">{{ f.isBusy ? '发送中' : (f.isSent ? '已分享' : '发送') }}</text>
+              </div>
+            </div>
+            <div v-if="filteredShareFriends.length === 0" class="dy-pt-empty">
+              <text class="dy-pt-empty-text">{{ shareEmptyText }}</text>
+            </div>
+          </scroller>
+        </div>
+      </div>
+    </div>
+
+    <!-- Slot 2 (Normal Feed): Full-Bleed Photo Stage / Full-Width Idle Cover / Video Stage + Action Rail + Floating Bar -->
+    <div v-if="!showDrawer" :class="holeVisible ? 'dy-pt-slot-video' : 'dy-pt-slot-solid'" :style="L.pt.ptVideoSlot">
+      <div :class="holeVisible ? 'dy-pt-inner-trans dy-pt-stage-col' : 'dy-pt-inner dy-pt-stage-col dy-pt-stage-solid'" :style="L.pt.ptVideoOverlayInner">
+        <!-- Photo-Post: 100% full-width centered image + sleek horizontal action bar (zero 52px dead right gutter) -->
+        <div v-if="curItem.isImages" class="dy-pt-photo-col">
+          <div class="dy-pt-photo-stage" @touchstart="onPtStageTS" @touchend="onPtStageTE" @click="onPtStageTap">
+            <div :class="ptPhotoAnimClass">
+              <image class="dy-pt-photo-img" :src="curPhotoUrl" resize="contain"></image>
+            </div>
+          </div>
+          <div class="dy-pt-photo-act">
+            <div class="dy-pt-ph-author" @click="onOpenCurrentAuthor">
+              <image v-if="curItem.authorAvatar" class="dy-pt-ph-av" :src="curItem.authorAvatar" resize="cover"></image>
+              <image v-if="!curItem.authorAvatar" class="dy-pt-ph-av" :src="icons.logo" resize="contain"></image>
+            </div>
+            <div v-if="curItem.authorSecUid" :class="curItem.followed ? 'dy-pt-ph-fol dy-pt-ph-fol-on' : 'dy-pt-ph-fol'" @click="onFollowCurrent">
+              <text class="dy-pt-ph-fol-txt">{{ curItem.followed ? '已关' : '+ 关注' }}</text>
+            </div>
+            <div class="dy-pt-ph-btn" @click="onToggleDigg">
+              <image class="dy-pt-ph-icon" :src="curItem.liked ? icons.heartOn : icons.actionHeart" resize="contain"></image>
+              <text :class="curItem.liked ? 'dy-pt-ph-txt dy-pt-act-text-rose' : 'dy-pt-ph-txt'">{{ curItem.diggText }}</text>
+            </div>
+            <div class="dy-pt-ph-btn" @click="onToggleDrawer">
+              <image class="dy-pt-ph-icon" :src="showDrawer && drawerMode === 'cmt' ? icons.commentOn : icons.comment" resize="contain"></image>
+              <text class="dy-pt-ph-txt">{{ curItem.commentText }}</text>
+            </div>
+            <div class="dy-pt-ph-btn" @click="onToggleCollect">
+              <image class="dy-pt-ph-icon" :src="curItem.collected ? icons.starOn : icons.actionStar" resize="contain"></image>
+              <text :class="curItem.collected ? 'dy-pt-ph-txt dy-pt-act-text-gold' : 'dy-pt-ph-txt'">{{ curItem.collectText }}</text>
+            </div>
+            <div class="dy-pt-ph-btn" @click="onToggleShareDrawer">
+              <image class="dy-pt-ph-icon" :src="showDrawer && drawerMode === 'share' ? icons.shareOn : icons.share" resize="contain"></image>
+              <text class="dy-pt-ph-txt">{{ curItem.shareText || '分享' }}</text>
+            </div>
+          </div>
+        </div>
+
+        <!-- Video Loading / Error: full 266px width so cover matches KMS plane with zero horizontal snap -->
+        <div v-else-if="!holeVisible" class="dy-pt-idle-full" @touchstart="onPtStageTS" @touchend="onPtStageTE" @click="onPtStageTap">
+          <div :key="'pt-id-' + stageAnimKey" :class="ptStageIdleClass">
+            <image v-if="curItem.cover && play.state !== 'error'" class="dy-pt-idle-cover" :src="curItem.cover" resize="contain"></image>
+            <image v-if="!curItem.cover || play.state === 'error'" class="dy-pt-idle-logo" :src="icons.logo" resize="contain"></image>
+            <text v-if="!curItem.cover || play.state === 'error'" class="dy-pt-idle-title">{{ playIdleText }}</text>
+            <text v-if="(!curItem.cover || play.state === 'error') && play.note" class="dy-pt-idle-sub">{{ play.note }}</text>
+            <div v-if="play.state === 'error'" class="dy-pt-btn" @click="onRetryPlay">
+              <text class="dy-pt-btn-txt">重试</text>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Hardware Video: transparent full-bleed stage + steady right action rail -->
+        <div v-else class="dy-pt-stage-row">
+          <div class="dy-pt-stage-main" @touchstart="onPtStageTS" @touchend="onPtStageTE" @click="onPtStageTap"></div>
+
+          <div :class="showFloatingBar ? 'dy-pt-act-col dy-pt-act-col-bar' : 'dy-pt-act-col'">
+            <div :class="ptActAnimClass">
+              <div class="dy-pt-avatar-wrap">
+                <div class="dy-pt-avatar-btn" @click="onOpenCurrentAuthor">
+                  <image v-if="curItem.authorAvatar" class="dy-pt-avatar-img" :src="curItem.authorAvatar" resize="cover"></image>
+                  <image v-if="!curItem.authorAvatar" class="dy-pt-avatar-img" :src="icons.logo" resize="contain"></image>
+                </div>
+                <div v-if="curItem.authorSecUid" :class="curItem.followed ? 'dy-pt-follow-badge dy-pt-follow-badge-on' : 'dy-pt-follow-badge'" @click="onFollowCurrent">
+                  <text class="dy-pt-follow-badge-text">{{ curItem.followed ? '已关' : '+' }}</text>
+                </div>
+              </div>
+
+              <div class="dy-pt-act-capsule">
+                <div class="dy-pt-act-btn" @click="onToggleDigg">
+                  <image class="dy-pt-act-icon" :src="curItem.liked ? icons.heartOn : icons.actionHeart" resize="contain"></image>
+                  <text :class="curItem.liked ? 'dy-pt-act-text dy-pt-act-text-rose' : 'dy-pt-act-text'">{{ curItem.diggText }}</text>
+                </div>
+                <div class="dy-pt-act-btn" @click="onToggleDrawer">
+                  <image class="dy-pt-act-icon" :src="showDrawer && drawerMode === 'cmt' ? icons.commentOn : icons.comment" resize="contain"></image>
+                  <text class="dy-pt-act-text">{{ curItem.commentText }}</text>
+                </div>
+                <div class="dy-pt-act-btn" @click="onToggleCollect">
+                  <image class="dy-pt-act-icon" :src="curItem.collected ? icons.starOn : icons.actionStar" resize="contain"></image>
+                  <text :class="curItem.collected ? 'dy-pt-act-text dy-pt-act-text-gold' : 'dy-pt-act-text'">{{ curItem.collectText }}</text>
+                </div>
+                <div class="dy-pt-act-btn dy-pt-act-btn-last" @click="onToggleShareDrawer">
+                  <image class="dy-pt-act-icon" :src="showDrawer && drawerMode === 'share' ? icons.shareOn : icons.share" resize="contain"></image>
+                  <text class="dy-pt-act-text">{{ curItem.shareText || '分享' }}</text>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="showFloatingBar && !curItem.isImages" class="dy-pt-float-bar" :style="L.pt.ptFloatBar">
+          <div class="dy-pt-float-seek">
+            <seekbar class="dy-pt-seek-bar" :style="L.pt.ptSeekTrack" :max="seekMax" :value="seekVal" :active-color="'#FFFFFF'" :track-color="'rgba(255,255,255,0.24)'" :handle-color="'#FFFFFF'" @changing="onSeekChanging" @change="onSeekChange"></seekbar>
+          </div>
+          <div class="dy-pt-float-ctrl">
+            <div class="dy-pt-float-left">
+              <div class="dy-pt-mini-btn" @click="onTogglePlayPause">
+                <image class="dy-pt-mini-icon" :src="play.state === 'playing' ? icons.pause : icons.play" resize="contain"></image>
+              </div>
+              <text class="dy-pt-float-time">{{ posText }}</text>
+              <text class="dy-pt-float-time-dim">{{ durSlashText }}</text>
+              <text v-if="play.state === 'paused'" class="dy-pt-float-paused">已暂停</text>
+            </div>
+            <div class="dy-pt-float-right">
+              <div class="dy-pt-float-sw" @click="onPlayPrev">
+                <image class="dy-pt-sw-icon" :src="icons.prev" resize="contain"></image>
+              </div>
+              <div class="dy-pt-float-sw" @click="onPlayNext">
+                <image class="dy-pt-sw-icon" :src="icons.next" resize="contain"></image>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Slot 2 (Sheet Mode): Shrunken Video / Photo / Cover -->
+    <div v-if="showDrawer" :class="holeVisible ? 'dy-pt-slot-video' : 'dy-pt-slot-solid'" :style="L.pt.ptSheetVideoSlot">
+      <div :class="holeVisible ? 'dy-pt-inner-trans' : 'dy-pt-inner dy-pt-stage-solid'" :style="L.pt.ptSheetVideoOverlayInner" @click="onCloseDrawer">
+        <image v-if="curItem.isImages && curPhotoUrl" class="dy-pt-stage-img" :src="curPhotoUrl" resize="contain"></image>
+        <image v-if="!curItem.isImages && !holeVisible && curItem.cover" class="dy-pt-stage-img" :src="curItem.cover" resize="contain"></image>
+      </div>
+    </div>
+
+    <!-- Slot 3 (Permanently Mounted): Portrait Top Bar (blank tap-to-close strip while sheet is open) -->
+    <div class="dy-pt-slot-cinema" :style="L.pt.ptTopSlot">
+      <div v-if="showDrawer" class="dy-pt-topbar dy-pt-topbar-clear" :style="L.pt.ptTopInner" @click="onCloseDrawer"></div>
+      <div v-else class="dy-pt-topbar dy-pt-topbar-clear" :style="L.pt.ptTopInner">
+        <div v-if="playFromSub" class="dy-pt-back-btn" @click="onExitPlay">
+          <image class="dy-pt-back-icon" :src="icons.back" resize="contain"></image>
+          <text class="dy-pt-back-text">返回</text>
+        </div>
+        <div v-if="!playFromSub" class="dy-pt-topbtn dy-pt-topbtn-clear" @click="onOpenPtSetting">
+          <image class="dy-pt-topicon" :src="icons.tabSet" resize="contain"></image>
+        </div>
+        <div class="dy-pt-topcenter">
+          <div v-if="!playFromSub" class="dy-pt-title-hit" @click="onRefreshFeedStream">
+            <text class="dy-pt-toptitle">{{ ptTopTitle }}</text>
+            <div class="dy-pt-title-bar"></div>
+          </div>
+          <div class="dy-pt-orient-btn" @click="onQuickSwitchOrientation">
+            <image class="dy-pt-orient-icon" :src="icons.rotate" resize="contain"></image>
+            <text class="dy-pt-orient-text">横屏</text>
+          </div>
+        </div>
+        <div class="dy-pt-topbtn dy-pt-topbtn-clear" @click="onOpenPtSearch">
+          <image class="dy-pt-topicon" :src="icons.searchSm" resize="contain"></image>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== PORTRAIT NON-VIDEO PAGES ==================== -->
+  <div v-else-if="isPortraitMode" class="dy-pt-root">
+    <div class="dy-pt-canvas" :style="L.pt.ptFullCanvas">
+      <!-- Sub-page: Private Chat Detail -->
+      <div v-if="ptSubPage === 'chat'" :key="'pt-sub-chat'" class="dy-pt-page dy-pt-page-in">
+        <div class="dy-pt-topbar" :style="ptTopBarStyle">
+          <div class="dy-pt-back-btn" @click="onClosePtChat">
+            <image class="dy-pt-back-icon" :src="icons.back" resize="contain"></image>
+            <text class="dy-pt-back-text">返回</text>
+          </div>
+          <div class="dy-pt-chat-head-mid" @click="onOpenChatPeerSpace">
+            <image v-if="activeConv && activeConv.avatar" class="dy-pt-chat-avatar" :src="activeConv.avatar" resize="cover"></image>
+            <image v-if="!activeConv || !activeConv.avatar" class="dy-pt-chat-avatar" :src="icons.logo" resize="contain"></image>
+            <text class="dy-pt-toptitle">{{ ptChatTitleText }}</text>
+            <div v-if="activeConv && activeConv.sparkText" class="dy-pt-spark">
+              <image class="dy-pt-spark-icon" :src="activeConv.sparkIcon" resize="contain"></image>
+              <text :class="activeConv.sparkPtCls">{{ activeConv.sparkText }}</text>
+            </div>
+          </div>
+          <div class="dy-pt-topbtn" @click="onRefreshPtChat">
+            <image class="dy-pt-topicon" :src="icons.refresh" resize="contain"></image>
+          </div>
+        </div>
+        <div v-if="toastText" class="dy-pt-toast dy-pt-toast-sub">
+          <text class="dy-pt-toast-text">{{ toastText }}</text>
+        </div>
+        <scroller class="dy-pt-chat-list">
+          <div v-if="activeConvId && msgHasMore" class="dy-pt-more-row" @click="onLoadOlderMessages(true)">
+            <div class="dy-pt-older-pill">
+              <text class="dy-pt-older-text">{{ msgLoadingOlder ? '正在加载更早消息…' : '加载更早消息' }}</text>
+            </div>
+          </div>
+          <div v-for="m in msgItems" :key="m.key" ref="msgNodes" class="dy-pt-chat-row">
+            <div v-if="m.kind === 'system'" class="dy-pt-chat-sys">
+              <text class="dy-pt-chat-sys-text">{{ m.bodyText }}</text>
+            </div>
+            <div v-if="m.kind !== 'system'" class="dy-pt-chat-block">
+              <text v-if="m.timeText" class="dy-pt-chat-time">{{ m.timeText }}</text>
+              <div :class="m.isMe ? 'dy-pt-chat-line dy-pt-chat-line-self' : 'dy-pt-chat-line'">
+                <image v-if="!m.isMe" class="dy-pt-chat-msg-av" :src="(activeConv && activeConv.avatar) || icons.logo" resize="cover"></image>
+                <div v-if="m.kind === 'text'" :class="m.isMe ? 'dy-pt-chat-bub dy-pt-chat-bub-self' : 'dy-pt-chat-bub'">
+                  <text class="dy-pt-chat-bub-text">{{ m.bodyText }}</text>
+                </div>
+                <div v-if="m.kind === 'sticker' && m.stickerSrc" class="dy-pt-chat-sticker-wrap">
+                  <image :class="m.stickerCompact ? 'dy-pt-chat-sticker-sm' : 'dy-pt-chat-sticker'" :src="m.stickerSrc" resize="contain"></image>
+                </div>
+                <div v-if="m.kind === 'sticker' && !m.stickerSrc" :class="m.isMe ? 'dy-pt-chat-bub dy-pt-chat-bub-self' : 'dy-pt-chat-bub'">
+                  <text class="dy-pt-chat-bub-text">{{ m.bodyText }}</text>
+                </div>
+                <div v-if="m.kind === 'video'" class="dy-pt-chat-card" @click="onOpenChatVideo(m)">
+                  <image v-if="m.cover" class="dy-pt-chat-card-img" :src="m.cover" resize="cover"></image>
+                  <div class="dy-pt-chat-card-info">
+                    <div class="dy-pt-chat-card-row">
+                      <image class="dy-pt-chat-card-play" :src="icons.play" resize="contain"></image>
+                      <div class="dy-pt-chat-card-tbox">
+                        <text class="dy-pt-chat-card-title">{{ m.title }}</text>
+                      </div>
+                    </div>
+                    <text class="dy-pt-chat-card-sub">{{ m.unavailable ? '作品不可查看' : (m.authorName || m.mediaBadge || '点击查看') }}</text>
+                  </div>
+                </div>
+                <image v-if="m.isMe" class="dy-pt-chat-msg-av" :src="selfUser.avatar || icons.logo" resize="cover"></image>
+              </div>
+              <div v-if="m.readReceiptText" class="dy-pt-read-row">
+                <image v-if="m.readReceiptShowAvatar" class="dy-pt-read-av" :src="(activeConv && activeConv.avatar) || icons.logo" resize="cover"></image>
+                <text :class="m.readReceiptUnread ? 'dy-pt-read-txt dy-pt-read-txt-dim' : 'dy-pt-read-txt'">{{ m.readReceiptText }}</text>
+              </div>
+            </div>
+          </div>
+          <div v-if="msgItems.length === 0" class="dy-pt-empty">
+            <text class="dy-pt-empty-text">{{ msgChatLoading ? '消息加载中…' : '暂无历史消息' }}</text>
+          </div>
+          <div ref="msgTail" class="dy-pt-chat-tail"></div>
+        </scroller>
+        <div class="dy-pt-sheet-foot">
+          <div class="dy-pt-input-hit" @click="onOpenMsgInput">
+            <text :class="msgDraft ? 'dy-pt-input-text dy-pt-input-text-val' : 'dy-pt-input-text'">{{ msgDraftDisplayPt }}</text>
+          </div>
+          <div :class="msgDraft ? 'dy-pt-send-btn' : 'dy-pt-send-btn dy-pt-send-btn-dim'" @click="onSendMsg">
+            <text :class="msgDraft ? 'dy-pt-send-text' : 'dy-pt-send-text dy-pt-send-text-dim'">发送</text>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sub-page: Portrait Search -->
+      <div v-else-if="ptSubPage === 'search'" :key="'pt-sub-search'" class="dy-pt-page dy-pt-page-in">
+        <div class="dy-pt-topbar" :style="ptTopBarStyle">
+          <div class="dy-pt-back-btn" @click="onBackPtSearch">
+            <image class="dy-pt-back-icon" :src="icons.back" resize="contain"></image>
+            <text class="dy-pt-back-text">返回</text>
+          </div>
+          <div class="dy-pt-input-hit" @click="onOpenSearchInput">
+            <text :class="searchQuery ? 'dy-pt-input-text dy-pt-input-text-val' : 'dy-pt-input-text'">{{ ptSearchInputText }}</text>
+          </div>
+          <div class="dy-pt-search-go" @click="onSubmitSearch">
+            <text class="dy-pt-search-go-text">搜索</text>
+          </div>
+        </div>
+        <div v-if="toastText" class="dy-pt-toast dy-pt-toast-sub">
+          <text class="dy-pt-toast-text">{{ toastText }}</text>
+        </div>
+
+        <scroller v-if="searchView !== 'result'" class="dy-pt-scroll">
+          <div v-if="searchHistory.length > 0" class="dy-pt-sec">
+            <div class="dy-pt-sec-head">
+              <text class="dy-pt-sec-title">搜索历史</text>
+              <text class="dy-pt-sec-act" @click="onClearSearchHistory">清空</text>
+            </div>
+            <div class="dy-pt-chips">
+              <div v-for="hw in ptSearchHistoryItems" :key="hw.raw" class="dy-pt-chip" @click="onQuickSearch(hw.raw)">
+                <text class="dy-pt-chip-text">{{ hw.label }}</text>
+              </div>
+            </div>
+          </div>
+          <div class="dy-pt-sec">
+            <div class="dy-pt-sec-head">
+              <text class="dy-pt-sec-title">抖音热榜</text>
+              <text class="dy-pt-sec-act" @click="loadHotWords(true)">刷新</text>
+            </div>
+            <div v-for="h in searchHotWords" :key="h.rank" class="dy-pt-hot-row" @click="onQuickSearch(h.word)">
+              <text :class="h.ptRankCls || 'dy-pt-hot-rank'">{{ h.rankText }}</text>
+              <div class="dy-pt-hot-wbox">
+                <text class="dy-pt-hot-word">{{ h.ptWord || h.sWord }}</text>
+              </div>
+              <div v-if="h.badge" :class="h.ptBadgeCls">
+                <text class="dy-pt-hot-badge-txt">{{ h.badge }}</text>
+              </div>
+            </div>
+          </div>
+        </scroller>
+
+        <div v-if="searchView === 'result'" class="dy-pt-page-body">
+          <div class="dy-pt-subtabs">
+            <div v-for="st in searchSubTabs" :key="st.id" :class="searchSub === st.id ? 'dy-pt-subtab dy-pt-subtab-on' : 'dy-pt-subtab'" @click="selectSearchSub(st.id)">
+              <text :class="searchSub === st.id ? 'dy-pt-subtab-text dy-pt-subtab-text-on' : 'dy-pt-subtab-text'">{{ st.label }}</text>
+            </div>
+          </div>
+          <div v-if="searchNeedLogin" class="dy-pt-empty dy-pt-empty-fill">
+            <text class="dy-pt-empty-text">请先登录后继续搜索</text>
+            <div class="dy-pt-btn" @click="onOpenLogin">
+              <text class="dy-pt-btn-txt">扫码登录</text>
+            </div>
+          </div>
+          <scroller v-if="!searchNeedLogin && searchSub !== 'user'" class="dy-pt-scroll">
+            <div class="dy-pt-grid">
+              <div v-for="(item, idx) in searchVideoItems" :key="item.id" class="dy-pt-gcard" :style="L.pt.ptGridCard" @click="onPlaySearchVideo(idx)">
+                <image class="dy-pt-gthumb" :style="L.pt.ptGridThumb" :src="item.cover" resize="cover"></image>
+                <div class="dy-pt-gtitle-box">
+                  <text class="dy-pt-gtitle">{{ item.ptTitle || item.sTitle }}</text>
+                </div>
+                <div class="dy-pt-gmeta-row">
+                  <image class="dy-pt-gmeta-heart" :src="icons.heart" resize="contain"></image>
+                  <text class="dy-pt-gmeta">{{ item.diggText }}</text>
+                </div>
+              </div>
+            </div>
+            <div v-if="searchVideoItems.length === 0" class="dy-pt-empty">
+              <text class="dy-pt-empty-text">{{ searchLoading ? searchLoadingText : (searchError || '未找到相关结果') }}</text>
+            </div>
+            <div v-if="searchHasMore" class="dy-pt-more-row">
+              <div class="dy-pt-more-btn" @click="executeSearch(false)">
+                <text class="dy-pt-more-text">{{ searchLoading ? '加载中…' : '加载更多' }}</text>
+              </div>
+            </div>
+          </scroller>
+          <scroller v-if="!searchNeedLogin && searchSub === 'user'" class="dy-pt-scroll">
+            <div v-for="u in searchUserItems" :key="u.secUid || u.uid" class="dy-pt-conv-item" @click="onOpenSearchUserSpace(u)">
+              <image class="dy-pt-conv-avatar" :src="u.avatar || icons.logo" resize="cover"></image>
+              <div class="dy-pt-conv-body">
+                <div class="dy-pt-conv-tbox">
+                  <text class="dy-pt-conv-title">{{ u.ptNick || u.sNick }}</text>
+                </div>
+                <div class="dy-pt-conv-lbox">
+                  <text class="dy-pt-conv-last">{{ u.ptStatsText || u.statsText }}</text>
+                </div>
+              </div>
+              <div :class="u.followed ? 'dy-pt-share-btn dy-pt-share-btn-sent' : 'dy-pt-share-btn'" @click="onToggleFollowSearchUser(u)">
+                <text class="dy-pt-share-btn-text">{{ u.followed ? '已关注' : '+ 关注' }}</text>
+              </div>
+            </div>
+            <div v-if="searchUserItems.length === 0" class="dy-pt-empty">
+              <text class="dy-pt-empty-text">{{ searchLoading ? searchLoadingText : (searchError || '未找到相关用户') }}</text>
+            </div>
+          </scroller>
+        </div>
+      </div>
+
+      <!-- Sub-page: Portrait Settings -->
+      <div v-else-if="ptSubPage === 'setting'" :key="'pt-sub-setting'" class="dy-pt-page dy-pt-page-in">
+        <div class="dy-pt-topbar" :style="ptTopBarStyle">
+          <div class="dy-pt-back-btn" @click="onClosePtSubPage">
+            <image class="dy-pt-back-icon" :src="icons.back" resize="contain"></image>
+            <text class="dy-pt-back-text">返回</text>
+          </div>
+          <div class="dy-pt-toptitle-box">
+            <text class="dy-pt-toptitle">设置</text>
+          </div>
+          <div class="dy-pt-back-spacer"></div>
+        </div>
+        <div v-if="toastText" class="dy-pt-toast dy-pt-toast-sub">
+          <text class="dy-pt-toast-text">{{ toastText }}</text>
+        </div>
+        <scroller class="dy-pt-scroll">
+          <text class="dy-pt-set-sec">界面与内容</text>
+          <div class="dy-pt-set-card" @click="onToggleUiMode">
+            <div class="dy-pt-set-left">
+              <text class="dy-pt-set-title">界面模式</text>
+              <text class="dy-pt-set-desc">{{ uiModeLabel }}</text>
+            </div>
+            <div class="dy-pt-set-pill">
+              <text class="dy-pt-set-pill-txt">{{ isPortraitMode ? '竖屏' : '横屏' }}</text>
+            </div>
+          </div>
+          <div class="dy-pt-set-card" @click="onTogglePortraitFilter">
+            <div class="dy-pt-set-left">
+              <text class="dy-pt-set-title">竖屏推荐流过滤</text>
+              <text class="dy-pt-set-desc">{{ portraitFilterLabel }}</text>
+            </div>
+            <div class="dy-pt-set-pill">
+              <text class="dy-pt-set-pill-txt">{{ settings.portraitFilter === 'all' ? '全部' : '仅竖屏' }}</text>
+            </div>
+          </div>
+
+          <text class="dy-pt-set-sec">播放与性能</text>
+          <div class="dy-pt-set-card" @click="onCycleQuality">
+            <div class="dy-pt-set-left">
+              <text class="dy-pt-set-title">视频清晰度偏好</text>
+              <text class="dy-pt-set-desc">优先匹配硬解档位</text>
+            </div>
+            <div class="dy-pt-set-pill">
+              <text class="dy-pt-set-pill-txt">{{ settings.quality }}</text>
+            </div>
+          </div>
+          <div class="dy-pt-set-card" @click="onToggleAutoNext">
+            <div class="dy-pt-set-left">
+              <text class="dy-pt-set-title">自动连播下一条</text>
+              <text class="dy-pt-set-desc">播完自动切换下一条</text>
+            </div>
+            <div :class="settings.autoPlayNext ? 'dy-pt-set-pill dy-pt-set-pill-active' : 'dy-pt-set-pill'">
+              <text :class="settings.autoPlayNext ? 'dy-pt-set-pill-txt dy-pt-set-pill-txt-active' : 'dy-pt-set-pill-txt'">{{ settings.autoPlayNext ? '开启' : '关闭' }}</text>
+            </div>
+          </div>
+          <div class="dy-pt-set-card" @click="onCycleFpsCap">
+            <div class="dy-pt-set-left">
+              <text class="dy-pt-set-title">渲染帧率上限</text>
+              <text class="dy-pt-set-desc">限制帧率可降低功耗</text>
+            </div>
+            <div class="dy-pt-set-pill">
+              <text class="dy-pt-set-pill-txt">{{ fpsCapLabel }}</text>
+            </div>
+          </div>
+
+          <text class="dy-pt-set-sec">账号与缓存</text>
+          <div v-if="!loggedIn" class="dy-pt-set-card" @click="onOpenLogin">
+            <div class="dy-pt-set-left">
+              <text class="dy-pt-set-title">账号状态</text>
+              <text class="dy-pt-set-desc">未登录</text>
+            </div>
+            <div class="dy-pt-set-pill dy-pt-set-pill-on">
+              <text class="dy-pt-set-pill-txt">去登录</text>
+            </div>
+          </div>
+          <div v-if="loggedIn" class="dy-pt-set-card" @click="onLogout">
+            <div class="dy-pt-set-left">
+              <text class="dy-pt-set-title">账号状态</text>
+              <text class="dy-pt-set-desc">{{ selfUser.sNick || '已登录' }}</text>
+            </div>
+            <div class="dy-pt-set-pill dy-pt-set-pill-danger">
+              <text class="dy-pt-set-pill-txt dy-pt-set-pill-txt-danger">退出登录</text>
+            </div>
+          </div>
+          <div class="dy-pt-set-card" @click="onResetGuestSession">
+            <div class="dy-pt-set-left">
+              <text class="dy-pt-set-title">重置游客会话</text>
+              <text class="dy-pt-set-desc">刷新设备凭证与缓存</text>
+            </div>
+            <div class="dy-pt-set-pill dy-pt-set-pill-danger">
+              <text class="dy-pt-set-pill-txt dy-pt-set-pill-txt-danger">重置</text>
+            </div>
+          </div>
+          <text class="dy-pt-set-foot">{{ settingSubtitle }}</text>
+        </scroller>
+      </div>
+
+      <!-- Sub-page: Portrait Author Profile -->
+      <div v-else-if="ptSubPage === 'space'" :key="'pt-sub-space'" class="dy-pt-page dy-pt-page-in">
+        <div class="dy-pt-topbar" :style="ptTopBarStyle">
+          <div class="dy-pt-back-btn" @click="onBackFromSpace">
+            <image class="dy-pt-back-icon" :src="icons.back" resize="contain"></image>
+            <text class="dy-pt-back-text">返回</text>
+          </div>
+          <div class="dy-pt-toptitle-box">
+            <text class="dy-pt-toptitle">{{ ptSpaceTitleText }}</text>
+          </div>
+          <div :class="space.user.followed ? 'dy-pt-topfollow dy-pt-topfollow-on' : 'dy-pt-topfollow'" @click="onFollowSpaceUser">
+            <text class="dy-pt-topfollow-text">{{ space.user.followed ? '已关注' : '+ 关注' }}</text>
+          </div>
+        </div>
+        <div v-if="toastText" class="dy-pt-toast dy-pt-toast-sub">
+          <text class="dy-pt-toast-text">{{ toastText }}</text>
+        </div>
+        <scroller class="dy-pt-scroll">
+          <div class="dy-pt-prof-head">
+            <div class="dy-pt-prof-row">
+              <image v-if="space.user.avatar" class="dy-pt-prof-avatar" :src="space.user.avatar" resize="cover"></image>
+              <image v-if="!space.user.avatar" class="dy-pt-prof-avatar" :src="icons.logo" resize="contain"></image>
+              <div class="dy-pt-prof-meta">
+                <text class="dy-pt-prof-nick">{{ space.user.sNick }}</text>
+                <text v-if="space.user.uniqueId" class="dy-pt-prof-uid">抖音号 {{ space.user.uniqueId }}</text>
+              </div>
+            </div>
+            <div class="dy-pt-stats-row">
+              <div class="dy-pt-stat-col">
+                <text class="dy-pt-stat-num">{{ space.user.favoritedText }}</text>
+                <text class="dy-pt-stat-lbl">获赞</text>
+              </div>
+              <div class="dy-pt-stat-col">
+                <text class="dy-pt-stat-num">{{ space.user.followingText }}</text>
+                <text class="dy-pt-stat-lbl">关注</text>
+              </div>
+              <div class="dy-pt-stat-col">
+                <text class="dy-pt-stat-num">{{ space.user.followerText }}</text>
+                <text class="dy-pt-stat-lbl">粉丝</text>
+              </div>
+            </div>
+            <text v-if="space.user.signature && space.user.signature !== '暂无简介'" class="dy-pt-prof-sig">{{ space.user.signature }}</text>
+          </div>
+          <div class="dy-pt-grid">
+            <div v-for="(item, idx) in space.posts" :key="item.id" class="dy-pt-gcard" :style="L.pt.ptGridCard" @click="onPlaySpaceVideo(idx)">
+              <image class="dy-pt-gthumb" :style="L.pt.ptGridThumb" :src="item.cover" resize="cover"></image>
+              <div class="dy-pt-gtitle-box">
+                <text class="dy-pt-gtitle">{{ item.ptTitle || item.sTitle }}</text>
+              </div>
+              <div class="dy-pt-gmeta-row">
+                <image class="dy-pt-gmeta-heart" :src="icons.heart" resize="contain"></image>
+                <text class="dy-pt-gmeta">{{ item.diggText }}</text>
+              </div>
+            </div>
+          </div>
+          <div v-if="space.posts.length === 0" class="dy-pt-empty">
+            <text class="dy-pt-empty-text">{{ space.loading ? '正在加载作品…' : (space.statusText || '暂无作品') }}</text>
+          </div>
+          <div v-if="space.hasMore" class="dy-pt-more-row">
+            <div class="dy-pt-more-btn" @click="loadMoreAuthorPosts">
+              <text class="dy-pt-more-text">{{ space.loading ? '加载中…' : '加载更多作品' }}</text>
+            </div>
+          </div>
+          <text v-if="space.posts.length > 0 && !space.hasMore" class="dy-pt-end-foot">暂时没有更多了</text>
+        </scroller>
+      </div>
+
+      <!-- Main Tab: Follow fallback (when logged out or empty) -->
+      <div v-else-if="tab === 'follow'" :key="'pt-tab-follow'" class="dy-pt-page dy-pt-tab-in">
+        <div class="dy-pt-topbar" :style="ptTopBarStyle">
+          <div class="dy-pt-topbtn" @click="onOpenPtSetting">
+            <image class="dy-pt-topicon" :src="icons.tabSet" resize="contain"></image>
+          </div>
+          <text class="dy-pt-toptitle">关注</text>
+          <div class="dy-pt-topbtn" @click="onOpenPtSearch">
+            <image class="dy-pt-topicon" :src="icons.searchSm" resize="contain"></image>
+          </div>
+        </div>
+        <div class="dy-pt-empty dy-pt-empty-fill">
+          <text class="dy-pt-empty-text">{{ !loggedIn ? '登录后查看关注作者动态' : (followLoading ? '正在加载关注动态…' : (followError || '暂无关注动态')) }}</text>
+          <div v-if="!loggedIn" class="dy-pt-btn" @click="onOpenLogin">
+            <text class="dy-pt-btn-txt">去登录</text>
+          </div>
+          <div v-if="loggedIn && !followLoading" class="dy-pt-btn" @click="onRetryFollowFeed">
+            <text class="dy-pt-btn-txt">重试</text>
+          </div>
+        </div>
+        <div class="dy-pt-nav" :style="L.pt.ptNavBar">
+          <div v-for="t in ptNavTabs" :key="t.id" class="dy-pt-nav-item" @click="selectPtTab(t.id)">
+            <text :class="tab === t.id ? 'dy-pt-nav-text dy-pt-nav-text-on' : 'dy-pt-nav-text'">{{ t.label }}</text>
+            <div :class="tab === t.id ? 'dy-pt-nav-dot' : 'dy-pt-nav-dot-off'"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Main Tab: Messages List -->
+      <div v-else-if="tab === 'msg'" :key="'pt-tab-msg'" class="dy-pt-page dy-pt-tab-in">
+        <div class="dy-pt-topbar" :style="ptTopBarStyle">
+          <div class="dy-pt-topbtn" @click="onOpenPtSetting">
+            <image class="dy-pt-topicon" :src="icons.tabSet" resize="contain"></image>
+          </div>
+          <text class="dy-pt-toptitle">消息</text>
+          <div class="dy-pt-topbtn" @click="loadMessages(true)">
+            <image class="dy-pt-topicon" :src="icons.refresh" resize="contain"></image>
+          </div>
+        </div>
+        <div v-if="toastText" class="dy-pt-toast dy-pt-toast-sub">
+          <text class="dy-pt-toast-text">{{ toastText }}</text>
+        </div>
+        <scroller class="dy-pt-scroll">
+          <div v-if="!loggedIn" class="dy-pt-empty">
+            <text class="dy-pt-empty-text">登录后查看抖音私信</text>
+            <div class="dy-pt-btn" @click="onOpenLogin">
+              <text class="dy-pt-btn-txt">去登录</text>
+            </div>
+          </div>
+          <div v-if="loggedIn">
+            <div v-for="c in msgConvs" :key="c.conversationId" class="dy-pt-conv-item" @click="onSelectPtConv(c)">
+              <image class="dy-pt-conv-avatar" :src="c.avatar || icons.logo" resize="cover"></image>
+              <div class="dy-pt-conv-body">
+                <div class="dy-pt-conv-top">
+                  <div class="dy-pt-conv-trow">
+                    <div class="dy-pt-conv-tbox">
+                      <text class="dy-pt-conv-title">{{ c.ptTitleText || c.titleText }}</text>
+                    </div>
+                    <div v-if="c.sparkText" class="dy-pt-spark">
+                      <image class="dy-pt-spark-icon" :src="c.sparkIcon" resize="contain"></image>
+                      <text :class="c.sparkPtCls">{{ c.sparkText }}</text>
+                    </div>
+                  </div>
+                  <text v-if="c.timeText" class="dy-pt-conv-time">{{ c.timeText }}</text>
+                </div>
+                <div class="dy-pt-conv-lbox">
+                  <text v-if="c.lastMsgRead" class="dy-pt-conv-read">已读 · </text>
+                  <text class="dy-pt-conv-last">{{ c.ptLastText || c.lastText }}</text>
+                  <div v-if="c.hasUnread" class="dy-pt-conv-unread-dot"></div>
+                </div>
+              </div>
+            </div>
+            <div v-if="msgConvs.length === 0" class="dy-pt-empty">
+              <text class="dy-pt-empty-text">{{ msgLoading ? '加载中…' : (msgError || '暂无私信会话') }}</text>
+            </div>
+          </div>
+        </scroller>
+        <div class="dy-pt-nav" :style="L.pt.ptNavBar">
+          <div v-for="t in ptNavTabs" :key="t.id" class="dy-pt-nav-item" @click="selectPtTab(t.id)">
+            <text :class="tab === t.id ? 'dy-pt-nav-text dy-pt-nav-text-on' : 'dy-pt-nav-text'">{{ t.label }}</text>
+            <div :class="tab === t.id ? 'dy-pt-nav-dot' : 'dy-pt-nav-dot-off'"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Main Tab: Mine (我) -->
+      <div v-else :key="'pt-tab-mine'" class="dy-pt-page dy-pt-tab-in">
+        <div class="dy-pt-topbar" :style="ptTopBarStyle">
+          <div class="dy-pt-topbtn" @click="onOpenPtSetting">
+            <image class="dy-pt-topicon" :src="icons.tabSet" resize="contain"></image>
+          </div>
+          <text class="dy-pt-toptitle">我</text>
+          <div class="dy-pt-topbtn" @click="onOpenPtSearch">
+            <image class="dy-pt-topicon" :src="icons.searchSm" resize="contain"></image>
+          </div>
+        </div>
+        <div v-if="toastText" class="dy-pt-toast dy-pt-toast-sub">
+          <text class="dy-pt-toast-text">{{ toastText }}</text>
+        </div>
+        <scroller class="dy-pt-scroll">
+          <div v-if="!loggedIn" class="dy-pt-empty">
+            <text class="dy-pt-empty-text">登录同步作品、收藏、喜欢与私信</text>
+            <div class="dy-pt-btn" @click="onOpenLogin">
+              <text class="dy-pt-btn-txt">扫码登录抖音</text>
+            </div>
+          </div>
+          <div v-if="loggedIn">
+            <div class="dy-pt-prof-head">
+              <div class="dy-pt-prof-row">
+                <image v-if="selfUser.avatar" class="dy-pt-prof-avatar" :src="selfUser.avatar" resize="cover"></image>
+                <image v-if="!selfUser.avatar" class="dy-pt-prof-avatar" :src="icons.logo" resize="contain"></image>
+                <div class="dy-pt-prof-meta">
+                  <text class="dy-pt-prof-nick">{{ selfUser.sNick }}</text>
+                  <text v-if="selfUser.uniqueId || selfUser.uid" class="dy-pt-prof-uid">抖音号 {{ selfUser.uniqueId || selfUser.uid }}</text>
+                </div>
+              </div>
+              <div class="dy-pt-stats-row">
+                <div class="dy-pt-stat-col">
+                  <text class="dy-pt-stat-num">{{ selfUser.favoritedText }}</text>
+                  <text class="dy-pt-stat-lbl">获赞</text>
+                </div>
+                <div class="dy-pt-stat-col">
+                  <text class="dy-pt-stat-num">{{ selfUser.followingText }}</text>
+                  <text class="dy-pt-stat-lbl">关注</text>
+                </div>
+                <div class="dy-pt-stat-col">
+                  <text class="dy-pt-stat-num">{{ selfUser.followerText }}</text>
+                  <text class="dy-pt-stat-lbl">粉丝</text>
+                </div>
+              </div>
+              <text v-if="selfUser.signature && selfUser.signature !== '暂无简介'" class="dy-pt-prof-sig">{{ selfUser.signature }}</text>
+            </div>
+            <div class="dy-pt-subtabs">
+              <div v-for="st in ptMineSubTabs" :key="st.id" :class="mineSub === st.id ? 'dy-pt-subtab dy-pt-subtab-on' : 'dy-pt-subtab'" @click="selectMineSub(st.id)">
+                <text :class="mineSub === st.id ? 'dy-pt-subtab-text dy-pt-subtab-text-on' : 'dy-pt-subtab-text'">{{ st.label }}</text>
+              </div>
+            </div>
+            <div class="dy-pt-grid">
+              <div v-for="(item, idx) in mineVideoItems" :key="item.id" class="dy-pt-gcard" :style="L.pt.ptGridCard" @click="onPlayMineVideo(idx)">
+                <image class="dy-pt-gthumb" :style="L.pt.ptGridThumb" :src="item.cover" resize="cover"></image>
+                <div class="dy-pt-gtitle-box">
+                  <text class="dy-pt-gtitle">{{ item.ptTitle || item.sTitle }}</text>
+                </div>
+                <div class="dy-pt-gmeta-row">
+                  <image class="dy-pt-gmeta-heart" :src="icons.heart" resize="contain"></image>
+                  <text class="dy-pt-gmeta">{{ item.diggText }}</text>
+                </div>
+              </div>
+            </div>
+            <div v-if="mineEmptyText" class="dy-pt-empty">
+              <text class="dy-pt-empty-text">{{ mineEmptyText }}</text>
+            </div>
+            <text v-if="mineVideoItems.length > 0 && !mineEmptyText" class="dy-pt-end-foot">暂时没有更多了</text>
+          </div>
+        </scroller>
+        <div class="dy-pt-nav" :style="L.pt.ptNavBar">
+          <div v-for="t in ptNavTabs" :key="t.id" class="dy-pt-nav-item" @click="selectPtTab(t.id)">
+            <text :class="tab === t.id ? 'dy-pt-nav-text dy-pt-nav-text-on' : 'dy-pt-nav-text'">{{ t.label }}</text>
+            <div :class="tab === t.id ? 'dy-pt-nav-dot' : 'dy-pt-nav-dot-off'"></div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -91,7 +1040,10 @@
         @click="onStageTap"
       >
         <video v-if="holeVisible" class="dy-video-hole" @touchstart="onStageTS" @touchend="onStageTE" @click="onStageTap"></video>
-        <div v-if="!holeVisible" :key="'imm-idle-' + stageAnimKey" :class="stageIdleClass">
+        <div v-if="curItem.isImages" :class="ptPhotoAnimClass">
+          <image class="dy-pt-photo-img" :src="curPhotoUrl" resize="contain"></image>
+        </div>
+        <div v-if="!holeVisible && !curItem.isImages" :key="'imm-idle-' + stageAnimKey" :class="stageIdleClass">
           <image v-if="curItem.cover && play.state !== 'error'" class="dy-idle-cover" :src="curItem.cover" resize="contain"></image>
           <image v-if="!curItem.cover || play.state === 'error'" class="dy-idle-logo" :src="icons.logo" resize="contain"></image>
           <text v-if="!curItem.cover || play.state === 'error'" class="dy-idle-title">{{ playIdleText }}</text>
@@ -125,6 +1077,9 @@
           <div class="dy-bar-right">
             <div class="dy-bar-pill" @click="onCyclePlayQuality">
               <text class="dy-bar-pill-text">{{ playBadgeText }}</text>
+            </div>
+            <div class="dy-bar-pill" @click="onQuickSwitchOrientation">
+              <text class="dy-bar-pill-text">竖屏</text>
             </div>
             <div class="dy-bar-pill dy-bar-pill-on" @click="onToggleImmersive">
               <text class="dy-bar-pill-text dy-bar-pill-text-on">退出清屏</text>
@@ -180,7 +1135,10 @@
             @click="onStageTap"
           >
             <video v-if="holeVisible" class="dy-video-hole" @touchstart="onStageTS" @touchend="onStageTE" @click="onStageTap"></video>
-            <div v-if="!holeVisible" :key="'idle-' + stageAnimKey" :class="stageIdleClass">
+            <div v-if="curItem.isImages" :class="ptPhotoAnimClass">
+              <image class="dy-pt-photo-img" :src="curPhotoUrl" resize="contain"></image>
+            </div>
+            <div v-if="!holeVisible && !curItem.isImages" :key="'idle-' + stageAnimKey" :class="stageIdleClass">
               <image v-if="curItem.cover && play.state !== 'error'" class="dy-idle-cover" :src="curItem.cover" resize="contain"></image>
               <image v-if="!curItem.cover || play.state === 'error'" class="dy-idle-logo" :src="icons.logo" resize="contain"></image>
               <text v-if="!curItem.cover || play.state === 'error'" class="dy-idle-title">{{ playIdleText }}</text>
@@ -238,7 +1196,7 @@
 
         <!-- Right Seamless Black Douyin Action Stack + Vertical Switcher Capsule (fixed 266px height) -->
         <div :class="showDrawer ? 'dy-stage-right dy-stage-right-compact' : 'dy-stage-right'" :style="showDrawer ? L.stageRightDrawer : L.stageRightWide">
-          <div :key="'act-' + stageAnimKey" :class="stageActClass">
+          <div :class="stageActClass">
             <div class="dy-act-avatar-btn" @click="onOpenCurrentAuthor">
               <image v-if="curItem.authorAvatar" class="dy-act-avatar-img" :src="curItem.authorAvatar" resize="cover"></image>
               <image v-if="!curItem.authorAvatar" class="dy-act-avatar-img" :src="icons.logo" resize="contain"></image>
@@ -261,14 +1219,20 @@
             </div>
           </div>
 
-          <!-- Signature Douyin Web Vertical Up/Down Switcher Capsule -->
-          <div v-if="!showDrawer" class="dy-switcher">
-            <div class="dy-sw-btn" @click="onPlayPrev">
-              <image class="dy-sw-icon" :src="icons.prev" resize="contain"></image>
+          <!-- Right Utility Column: Switch to Portrait + Vertical Up/Down Switcher Capsule -->
+          <div v-if="!showDrawer" class="dy-right-tools">
+            <div class="dy-orient-btn" @click="onQuickSwitchOrientation">
+              <image class="dy-orient-icon" :src="icons.rotate" resize="contain"></image>
+              <text class="dy-orient-text">竖屏</text>
             </div>
-            <div class="dy-sw-div"></div>
-            <div class="dy-sw-btn" @click="onPlayNext">
-              <image class="dy-sw-icon" :src="icons.next" resize="contain"></image>
+            <div class="dy-switcher">
+              <div class="dy-sw-btn" @click="onPlayPrev">
+                <image class="dy-sw-icon" :src="icons.prev" resize="contain"></image>
+              </div>
+              <div class="dy-sw-div"></div>
+              <div class="dy-sw-btn" @click="onPlayNext">
+                <image class="dy-sw-icon" :src="icons.next" resize="contain"></image>
+              </div>
             </div>
           </div>
         </div>
@@ -308,7 +1272,20 @@
                   <text class="dy-cmt-digg">{{ c.diggText }}</text>
                 </div>
               </div>
-              <text class="dy-cmt-body">{{ c.text }}</text>
+              <text v-if="!c.hasEmoji && c.text" class="dy-cmt-body">{{ c.text }}</text>
+              <div v-if="c.hasEmoji" class="dy-cmt-rich">
+                <div v-for="tk in c.tokens" :key="tk.tid">
+                  <text v-if="tk.type === 'text'" class="dy-cmt-rich-txt">{{ tk.text }}</text>
+                  <image v-if="tk.type === 'emoji' && tk.src" class="dy-cmt-emoji" :src="tk.src" resize="contain"></image>
+                  <text v-if="tk.type === 'emoji' && !tk.src" class="dy-cmt-rich-txt">{{ tk.name }}</text>
+                </div>
+              </div>
+              <image v-if="c.stickerSrc" class="dy-cmt-sticker" :src="c.stickerSrc" resize="contain"></image>
+              <div v-if="c.images && c.images.length > 0" class="dy-cmt-imgs">
+                <div v-for="im in c.images" :key="im.id">
+                  <image v-if="im.src" class="dy-cmt-photo" :src="im.src" resize="cover"></image>
+                </div>
+              </div>
               <text v-if="c.metaText" class="dy-cmt-meta">{{ c.metaText }}</text>
               <div v-if="c.replyTotal > 0" class="dy-cmt-reply-btn" @click="onToggleCommentReplies(c)">
                 <text class="dy-cmt-reply-text">{{ c.repliesOpen ? '收起回复' : (c.repliesLoading ? '加载中…' : c.replyBtnText) }}</text>
@@ -316,7 +1293,20 @@
               <div v-if="c.repliesOpen && c.replies.length > 0" class="dy-reply-box">
                 <div v-for="rp in c.replies" :key="rp.cid" class="dy-reply-item">
                   <text class="dy-cmt-nick">{{ rp.nick }}</text>
-                  <text class="dy-cmt-body">{{ rp.text }}</text>
+                  <text v-if="!rp.hasEmoji && rp.text" class="dy-cmt-body">{{ rp.text }}</text>
+                  <div v-if="rp.hasEmoji" class="dy-cmt-rich">
+                    <div v-for="rtk in rp.tokens" :key="rtk.tid">
+                      <text v-if="rtk.type === 'text'" class="dy-cmt-rich-txt">{{ rtk.text }}</text>
+                      <image v-if="rtk.type === 'emoji' && rtk.src" class="dy-cmt-emoji" :src="rtk.src" resize="contain"></image>
+                      <text v-if="rtk.type === 'emoji' && !rtk.src" class="dy-cmt-rich-txt">{{ rtk.name }}</text>
+                    </div>
+                  </div>
+                  <image v-if="rp.stickerSrc" class="dy-cmt-sticker" :src="rp.stickerSrc" resize="contain"></image>
+                  <div v-if="rp.images && rp.images.length > 0" class="dy-cmt-imgs">
+                    <div v-for="rim in rp.images" :key="rim.id">
+                      <image v-if="rim.src" class="dy-cmt-photo" :src="rim.src" resize="cover"></image>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -674,10 +1664,20 @@
                 <image class="dy-conv-avatar" :src="conv.avatar || icons.logo" resize="cover"></image>
                 <div class="dy-conv-body">
                   <div class="dy-conv-top">
-                    <text class="dy-conv-title">{{ conv.titleText }}</text>
+                    <div class="dy-conv-trow">
+                      <text class="dy-conv-title">{{ conv.titleText }}</text>
+                      <div v-if="conv.sparkText" class="dy-spark">
+                        <image class="dy-spark-icon" :src="conv.sparkIcon" resize="contain"></image>
+                        <text :class="conv.sparkCls">{{ conv.sparkText }}</text>
+                      </div>
+                    </div>
                     <text v-if="conv.timeText" class="dy-conv-time">{{ conv.timeText }}</text>
                   </div>
-                  <text class="dy-conv-last">{{ conv.lastText }}</text>
+                  <div class="dy-conv-lrow">
+                    <text v-if="conv.lastMsgRead" class="dy-conv-read">已读 · </text>
+                    <text class="dy-conv-last">{{ conv.lastText }}</text>
+                    <div v-if="conv.hasUnread" class="dy-conv-unread-dot"></div>
+                  </div>
                 </div>
               </div>
               <div v-if="msgConvs.length === 0" style="padding-top: 4.5113vh; align-items: center;">
@@ -691,6 +1691,10 @@
               <div class="dy-chat-peer" @click="onOpenChatPeerSpace">
                 <image class="dy-chat-peer-avatar" :src="activeConv.avatar || icons.logo" resize="cover"></image>
                 <text class="dy-chat-peer-name">{{ activeConv.titleText }}</text>
+                <div v-if="activeConv.sparkText" class="dy-spark">
+                  <image class="dy-spark-icon" :src="activeConv.sparkIcon" resize="contain"></image>
+                  <text :class="activeConv.sparkCls">{{ activeConv.sparkText }}</text>
+                </div>
               </div>
               <div v-if="!activeConv.isGroup && activeConv.peerSecUid" class="dy-chat-peer-btn" @click="onOpenChatPeerSpace">
                 <text class="dy-chat-peer-btn-text">主页</text>
@@ -727,9 +1731,11 @@
                     <text class="dy-msg-bubble-text">{{ m.bodyText }}</text>
                   </div>
 
-                  <div v-if="m.kind === 'sticker'" :class="m.isMe ? 'dy-msg-sticker-box dy-msg-sticker-box-me' : 'dy-msg-sticker-box'">
-                    <image v-if="m.stickerUrl" :class="m.stickerCompact ? 'dy-msg-sticker-sm' : 'dy-msg-sticker-lg'" :src="m.stickerUrl" resize="contain"></image>
-                    <text v-if="!m.stickerUrl" class="dy-msg-bubble-text">{{ m.bodyText }}</text>
+                  <div v-if="m.kind === 'sticker' && m.stickerSrc" class="dy-msg-sticker-box">
+                    <image :class="m.stickerCompact ? 'dy-msg-sticker-sm' : 'dy-msg-sticker-lg'" :src="m.stickerSrc" resize="contain"></image>
+                  </div>
+                  <div v-if="m.kind === 'sticker' && !m.stickerSrc" :class="m.isMe ? 'dy-msg-bubble dy-msg-bubble-me' : 'dy-msg-bubble'">
+                    <text class="dy-msg-bubble-text">{{ m.bodyText }}</text>
                   </div>
 
                   <div v-if="m.kind === 'video'" :class="m.isMe ? 'dy-msg-vcard dy-msg-vcard-me' : 'dy-msg-vcard'" @click="onPlayImVideo(m)">
@@ -745,6 +1751,11 @@
                       <text class="dy-msg-vtitle">{{ m.title }}</text>
                       <text v-if="m.commentText || m.authorName" class="dy-msg-vsub">{{ m.commentText || m.authorName }}</text>
                     </div>
+                  </div>
+
+                  <div v-if="m.readReceiptText" class="dy-msg-read-row">
+                    <image v-if="m.readReceiptShowAvatar" class="dy-msg-read-av" :src="(activeConv && activeConv.avatar) || icons.logo" resize="cover"></image>
+                    <text :class="m.readReceiptUnread ? 'dy-msg-read-txt dy-msg-read-txt-dim' : 'dy-msg-read-txt'">{{ m.readReceiptText }}</text>
                   </div>
                 </div>
               </div>
@@ -848,6 +1859,22 @@
           </div>
         </div>
         <scroller class="dy-scroll">
+          <div class="dy-set-item" @click="onToggleUiMode">
+            <div class="dy-set-left">
+              <text class="dy-set-title">界面模式</text>
+              <text class="dy-set-desc">横握网页版经典布局或竖握手机版单手刷视频与图文</text>
+            </div>
+            <div class="dy-set-val dy-set-val-on"><text class="dy-set-val-text dy-set-val-text-on">{{ uiModeLabel }}</text></div>
+          </div>
+
+          <div class="dy-set-item" @click="onTogglePortraitFilter">
+            <div class="dy-set-left">
+              <text class="dy-set-title">竖屏推荐过滤</text>
+              <text class="dy-set-desc">竖屏模式下优先展示竖屏视频与图文作品</text>
+            </div>
+            <div class="dy-set-val"><text class="dy-set-val-text">{{ portraitFilterLabel }}</text></div>
+          </div>
+
           <div class="dy-set-item" @click="onCycleQuality">
             <div class="dy-set-left">
               <text class="dy-set-title">视频清晰度偏好</text>
@@ -961,6 +1988,7 @@ import {
   normalizeAweme,
   normalizeFollowFeedItems,
   normalizeComment,
+  buildEmojiMap,
   normalizeUser,
   formatCount,
   formatDuration,
@@ -975,14 +2003,20 @@ import {
   normalizeSuggestWords,
   normalizeSearchVideos,
   normalizeSearchUsers,
+  parseImStreak,
+  isConvUnread,
+  isConvLastMsgRead,
+  applyImReadReceipts,
   clipText
 } from '../../services/douyin/normalize.js';
-import { writeQrPngFile, cleanupQrFiles, cancelAllDyHttp } from '../../services/douyin/http.js';
+import { compareDecStr } from '../../services/douyin/protobuf.js';
+import { writeQrPngFile, cleanupQrFiles, cancelAllDyHttp, cacheRemoteImage, getCachedImagePath } from '../../services/douyin/http.js';
 import { buildProfile, readFalconEnv, ensureProfile } from '../../services/device_profile.js';
 import { layoutStyles } from '../../services/layout.js';
 import * as player from '../../services/player.js';
 import {
   openVideo,
+  openAudioBgm,
   closeSession,
   updateVideoRect,
   togglePlay,
@@ -993,6 +2027,8 @@ import {
 import {
   loadCookies,
   saveCookies,
+  saveCookiesDebounced,
+  flushPendingCookies,
   loadSearchHistory,
   saveSearchHistory,
   logWarn
@@ -1001,6 +2037,10 @@ import {
   DEFAULT_VIDEO_SETTINGS,
   loadVideoSettings,
   saveVideoSettings,
+  isPortraitUi,
+  shouldShowModePicker,
+  nextUiMode,
+  nextPortraitFilter,
   nextQuality,
   nextFpsCap
 } from '../../services/video_settings.js';
@@ -1028,6 +2068,7 @@ import iconPause from '../../assets/icons/pause.png';
 import iconPrev from '../../assets/icons/prev.png';
 import iconNext from '../../assets/icons/next.png';
 import iconRefresh from '../../assets/icons/refresh.png';
+import iconRotate from '../../assets/icons/rotate.png';
 import iconHeart from '../../assets/icons/heart.png';
 import iconHeartOn from '../../assets/icons/heart_on.png';
 import iconActionHeart from '../../assets/icons/action_heart.png';
@@ -1038,6 +2079,21 @@ import iconCommentOn from '../../assets/icons/comment_on.png';
 import iconSend from '../../assets/icons/send.png';
 import iconShare from '../../assets/icons/share.png';
 import iconShareOn from '../../assets/icons/share_on.png';
+import iconSparkNormal from '../../assets/icons/spark_normal.png';
+import iconSparkPurple from '../../assets/icons/spark_purple.png';
+import iconSparkBlue from '../../assets/icons/spark_blue.png';
+import iconSparkGreen from '../../assets/icons/spark_green.png';
+import iconSparkGray from '../../assets/icons/spark_gray.png';
+
+const SPARK_ICONS = {
+  normal: iconSparkNormal,
+  purple: iconSparkPurple,
+  blue: iconSparkBlue,
+  green: iconSparkGreen,
+  gray: iconSparkGray
+};
+const CHAT_LIVE_POLL_MS = 2500;
+const MSG_LIST_POLL_MS = 6000;
 
 const NO_FRAME_FAIL_MS = 15000;
 const STALL_SILENT_MS = 8000;
@@ -1046,7 +2102,7 @@ const SEEK_DEBOUNCE_MS = 250;
 const AUTO_HIDE_BAR_MS = 5000;
 const DOUBLE_TAP_MS = 280;
 const DUP_TAP_MS = 65;
-const DRAWER_OUT_MS = 170;
+const DRAWER_OUT_MS = 165;
 const SPACE_OUT_MS = 170;
 
 function emptyPlay() {
@@ -1056,6 +2112,12 @@ function emptyPlay() {
 function emptyItem() {
   return {
     kind: 'video',
+    isImages: false,
+    images: [],
+    imageCount: 0,
+    bgmUrl: '',
+    bgmTitle: '',
+    isPortrait: false,
     id: '',
     awemeType: 0,
     desc: '',
@@ -1091,6 +2153,7 @@ function emptyItem() {
 function emptyUser() {
   return {
     uid: '',
+    uniqueId: '',
     secUid: '',
     nickname: '',
     sNick: '',
@@ -1106,11 +2169,11 @@ function emptyUser() {
 function buildMfaKeys() {
   const digits = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
   const keys = digits.map(function (d) {
-    return { id: 'k' + d, label: d, val: d, cls: 'dy-key-btn' };
+    return { id: 'k' + d, label: d, val: d, cls: 'dy-key-btn', ptCls: 'dy-pt-key-btn' };
   });
-  keys.push({ id: 'kdel', label: '删', val: 'DEL', cls: 'dy-key-btn' });
-  keys.push({ id: 'k0', label: '0', val: '0', cls: 'dy-key-btn' });
-  keys.push({ id: 'kok', label: '确认', val: 'OK', cls: 'dy-key-btn dy-key-btn-ok' });
+  keys.push({ id: 'kdel', label: '删', val: 'DEL', cls: 'dy-key-btn', ptCls: 'dy-pt-key-btn' });
+  keys.push({ id: 'k0', label: '0', val: '0', cls: 'dy-key-btn', ptCls: 'dy-pt-key-btn' });
+  keys.push({ id: 'kok', label: '确认', val: 'OK', cls: 'dy-key-btn dy-key-btn-ok', ptCls: 'dy-pt-key-btn dy-pt-key-btn-ok' });
   return keys;
 }
 
@@ -1123,9 +2186,12 @@ export default {
       bootSplash: true,
       bootSplashText: '正在加载视频',
       bootSplashError: false,
+      showModePicker: false,
+      ptSubPage: '',
       icons: {
         logo: iconLogo,
         searchSm: iconSearchSm,
+        tabSet: iconSet,
         back: iconBack,
         close: iconClose,
         play: iconPlay,
@@ -1133,6 +2199,7 @@ export default {
         prev: iconPrev,
         next: iconNext,
         refresh: iconRefresh,
+        rotate: iconRotate,
         heart: iconHeart,
         heartOn: iconHeartOn,
         actionHeart: iconActionHeart,
@@ -1144,6 +2211,17 @@ export default {
         share: iconShare,
         shareOn: iconShareOn
       },
+      ptNavTabs: [
+        { id: 'feed', label: '首页' },
+        { id: 'follow', label: '关注' },
+        { id: 'msg', label: '消息' },
+        { id: 'mine', label: '我' }
+      ],
+      ptMineSubTabs: [
+        { id: 'posts', label: '作品' },
+        { id: 'collect', label: '收藏' },
+        { id: 'favorite', label: '喜欢' }
+      ],
       navTabs: [
         { id: 'feed', label: '推荐', icon: iconFeed, iconOn: iconFeedOn },
         { id: 'search', label: '搜索', icon: iconSearch, iconOn: iconSearchOn },
@@ -1184,11 +2262,12 @@ export default {
         pendingAction: null
       },
 
-      // Feed (推荐: /aweme/v1/web/tab/feed/)
+      // Feed (推荐: /aweme/v1/web/tab/feed/ or mobile /aweme/v1/feed/)
       feedItems: [],
       feedLoading: false,
       feedError: '',
       feedRefreshIdx: 1,
+      mobileFeedCursor: 0,
       feedStatusText: '',
       feedPlayIdx: 0,
 
@@ -1279,6 +2358,12 @@ export default {
       playlistIdx: -1,
       curItem: emptyItem(),
       play: emptyPlay(),
+      photoIdx: 0,
+      photoDir: '',
+      photoAnimKey: 0,
+      photoPaused: false,
+      bgmPlaying: false,
+      cmtDraft: '',
       immersive: false,
       barVisible: false,
       switchDir: '',
@@ -1309,6 +2394,92 @@ export default {
   },
 
   computed: {
+    isPortraitMode() {
+      return isPortraitUi(this.settings);
+    },
+    ptTopBarStyle() {
+      const top = (this.L && this.L.pt && this.L.pt.ptTopInner) ? this.L.pt.ptTopInner : { width: '266px', height: '52px' };
+      return { width: top.width, height: top.height };
+    },
+    ptTopTitle() {
+      return this.tab === 'follow' ? '关注' : '推荐';
+    },
+    ptSheetTitle() {
+      if (this.drawerMode === 'share') return '分享给好友';
+      return '评论 ' + (this.cmtTotal || this.comments.length);
+    },
+    ptAuthorText() {
+      const raw = this.curItem.authorName ? ('@' + this.curItem.authorName) : '@抖音';
+      return clipText(raw, 12);
+    },
+    ptDescText() {
+      const lim = (this.curItem && this.curItem.isImages) ? 26 : 34;
+      return clipText(this.curItem.desc || this.curItem.lTitle || '', lim);
+    },
+    ptChatTitleText() {
+      const raw = (this.activeConv && this.activeConv.titleText) ? this.activeConv.titleText : '私信';
+      const lim = (this.activeConv && this.activeConv.sparkText) ? 5 : 7;
+      return clipText(raw, lim);
+    },
+    ptSpaceTitleText() {
+      const raw = (this.space && this.space.user && (this.space.user.nickname || this.space.user.sNick)) || '主页';
+      return clipText(raw, 7);
+    },
+    ptSearchInputText() {
+      return this.searchQuery ? clipText(this.searchQuery, 9) : '搜索视频或用户';
+    },
+    ptShareSearchText() {
+      return this.shareQuery ? clipText(this.shareQuery, 11) : '搜索好友';
+    },
+    ptSearchHistoryItems() {
+      const list = Array.isArray(this.searchHistory) ? this.searchHistory : [];
+      const out = [];
+      for (let i = 0; i < list.length; i++) {
+        const w = String(list[i] || '').trim();
+        if (!w) continue;
+        out.push({ raw: w, label: clipText(w, 12) });
+      }
+      return out;
+    },
+    uiModeLabel() {
+      return this.isPortraitMode ? '竖屏（手机版）' : '横屏（网页版）';
+    },
+    portraitFilterLabel() {
+      return this.settings.portraitFilter === 'all' ? '全部（含横屏）' : '仅竖屏与图文';
+    },
+    curPhotoUrl() {
+      const imgs = this.curItem && Array.isArray(this.curItem.images) ? this.curItem.images : [];
+      if (imgs.length > 0) {
+        const idx = Math.max(0, Math.min(this.photoIdx, imgs.length - 1));
+        if (imgs[idx] && imgs[idx].url) return imgs[idx].url;
+      }
+      return (this.curItem && this.curItem.cover) || '';
+    },
+    photoSegments() {
+      const imgs = this.curItem && Array.isArray(this.curItem.images) ? this.curItem.images : [];
+      const count = Math.max(1, Number(this.curItem && this.curItem.imageCount) || imgs.length || 1);
+      const out = [];
+      for (let i = 0; i < count; i++) {
+        out.push({ idx: i, active: i === this.photoIdx });
+      }
+      return out;
+    },
+    photoIndexText() {
+      const imgs = this.curItem && Array.isArray(this.curItem.images) ? this.curItem.images : [];
+      const count = Math.max(1, Number(this.curItem && this.curItem.imageCount) || imgs.length || 1);
+      return (Math.min(this.photoIdx, count - 1) + 1) + '/' + count;
+    },
+    photoStatusText() {
+      if (this.photoPaused) return '已暂停 · 图文 ' + this.photoIndexText;
+      if (this.curItem && this.curItem.bgmTitle) return '原声 · ' + this.curItem.bgmTitle;
+      return '左右滑动切换 · ' + this.photoIndexText;
+    },
+    cmtDraftDisplay() {
+      return this.cmtDraft ? clipText(this.cmtDraft, 12) : '说点什么…';
+    },
+    msgDraftDisplayPt() {
+      return this.msgDraft ? clipText(this.msgDraft, 12) : '发消息…';
+    },
     rootPageClass() {
       return this.holeVisible ? 'dy-page dy-page-live' : 'dy-page';
     },
@@ -1316,6 +2487,8 @@ export default {
       return this.drawerOpen && !this.immersive;
     },
     holeVisible() {
+      if (this.curItem && this.curItem.isImages) return false;
+      if (this.isPortraitMode && this.ptSubPage) return false;
       return !this.bootSplash && this.mode === 'play' && (this.play.state === 'playing' || this.play.state === 'paused' || this.play.state === 'ended');
     },
     showFloatingBar() {
@@ -1339,6 +2512,31 @@ export default {
       if (this.switchDir === 'next') return 'dy-stage-idle dy-cover-next';
       if (this.switchDir === 'prev') return 'dy-stage-idle dy-cover-prev';
       return 'dy-stage-idle';
+    },
+    ptStageIdleClass() {
+      if (this.switchDir === 'next') return 'dy-pt-idle dy-pt-feed-next';
+      if (this.switchDir === 'prev') return 'dy-pt-idle dy-pt-feed-prev';
+      return 'dy-pt-idle';
+    },
+    ptInfoAnimClass() {
+      if (this.switchDir === 'next') return 'dy-pt-info-anim dy-pt-info-next';
+      if (this.switchDir === 'prev') return 'dy-pt-info-anim dy-pt-info-prev';
+      return 'dy-pt-info-anim';
+    },
+    ptActAnimClass() {
+      if (this.switchDir === 'next') return 'dy-pt-act-anim dy-pt-info-next';
+      if (this.switchDir === 'prev') return 'dy-pt-act-anim dy-pt-info-prev';
+      return 'dy-pt-act-anim';
+    },
+    ptPhotoAnimClass() {
+      if (this.photoDir === 'next') return 'dy-pt-photo-frame dy-pt-photo-next';
+      if (this.photoDir === 'prev') return 'dy-pt-photo-frame dy-pt-photo-prev';
+      if (this.switchDir === 'next') return 'dy-pt-photo-frame dy-pt-feed-next';
+      if (this.switchDir === 'prev') return 'dy-pt-photo-frame dy-pt-feed-prev';
+      return 'dy-pt-photo-frame';
+    },
+    ptSheetAnimClass() {
+      return this.drawerClosing ? 'dy-pt-sheet-anim dy-pt-sheet-out' : 'dy-pt-sheet-anim dy-pt-sheet-in';
     },
     drawerClass() {
       return this.drawerClosing ? 'dy-drawer dy-drawer-out' : 'dy-drawer dy-drawer-in';
@@ -1412,7 +2610,7 @@ export default {
       return this.msgDraft ? clipText(this.msgDraft, 22) : '点击输入私信内容…';
     },
     settingSubtitle() {
-      return '抖音网页版 · 有道 ' + (this.deviceModelLabel || 'X6 Pro') + ' v1.0.0';
+      return '抖音 · 有道 ' + (this.deviceModelLabel || 'X6 Pro') + ' v2.0.0';
     },
     searchInputText() {
       return this.searchQuery ? clipText(this.searchQuery, 28) : '搜索视频、用户或感兴趣的内容';
@@ -1483,6 +2681,9 @@ export default {
     this._noFrameAt = 0;
     this._stallAt = 0;
     this._lastFrames = -1;
+    this._lastPosMs = 0;
+    this._lastSeekUiAt = 0;
+    this._pendingSeekMs = 0;
     this._everPlayed = false;
     this._recoverCount = 0;
     this._stageStartX = 0;
@@ -1508,6 +2709,16 @@ export default {
     this._imRelationRes = null;
     this._isBackground = false;
     this._openingPlay = false;
+    this._photoTimer = 0;
+    this._ptStartX = 0;
+    this._ptStartY = 0;
+    this._ptSwiped = false;
+    this._ptLastSwipeAt = 0;
+    this._ptLastTapAt = 0;
+    this._ptTapTimer = 0;
+    this._emojiMap = null;
+    this._emojiLoadPromise = null;
+    this._switchingOrientation = false;
 
     registerAppLifecycle({
       onHide: () => this.onAppHide(),
@@ -1540,11 +2751,22 @@ export default {
       }, AUTO_HIDE_BAR_MS);
     },
 
+    currentPlayPosMs() {
+      const p = Number(this._lastPosMs);
+      if (isFinite(p) && p > 0) return p;
+      const q = Number(this.play && this.play.positionMs);
+      return (isFinite(q) && q > 0) ? q : 0;
+    },
+
     toggleBarVisible() {
       if (this.barVisible) {
         this.clearBarTimer();
         this.barVisible = false;
       } else {
+        const curPos = this.currentPlayPosMs();
+        if (this.play && curPos !== (Number(this.play.positionMs) || 0)) {
+          this.play = Object.assign({}, this.play, { positionMs: curPos });
+        }
         this.barVisible = true;
         this.scheduleBarAutoHide();
       }
@@ -1555,9 +2777,75 @@ export default {
         clearTimeout(this._tapTimer);
         this._tapTimer = 0;
       }
+      this.clearPtTapTimer();
+    },
+
+    clearPtTapTimer() {
+      if (this._ptTapTimer) {
+        clearTimeout(this._ptTapTimer);
+        this._ptTapTimer = 0;
+      }
+    },
+
+    clearPhotoTimer() {
+      if (this._photoTimer) {
+        clearInterval(this._photoTimer);
+        this._photoTimer = 0;
+      }
+    },
+
+    startPhotoTimer() {
+      this.clearPhotoTimer();
+      this._photoTimer = setInterval(() => {
+        if (this.photoPaused || this.mode !== 'play' || !this.curItem || !this.curItem.isImages) return;
+        const count = Math.max(1, Number(this.curItem.imageCount) || (Array.isArray(this.curItem.images) ? this.curItem.images.length : 1));
+        if (count <= 1) return;
+        this.photoDir = 'next';
+        this.photoAnimKey++;
+        this.photoIdx = (this.photoIdx + 1) % count;
+      }, 3500);
+    },
+
+    onPhotoPrev() {
+      if (!this.curItem || !this.curItem.isImages) return;
+      const count = Math.max(1, Number(this.curItem.imageCount) || (Array.isArray(this.curItem.images) ? this.curItem.images.length : 1));
+      if (count <= 1) return;
+      this.photoDir = 'prev';
+      this.photoAnimKey++;
+      this.photoIdx = (this.photoIdx - 1 + count) % count;
+      if (!this.photoPaused) this.startPhotoTimer();
+    },
+
+    onPhotoNext() {
+      if (!this.curItem || !this.curItem.isImages) return;
+      const count = Math.max(1, Number(this.curItem.imageCount) || (Array.isArray(this.curItem.images) ? this.curItem.images.length : 1));
+      if (count <= 1) return;
+      this.photoDir = 'next';
+      this.photoAnimKey++;
+      this.photoIdx = (this.photoIdx + 1) % count;
+      if (!this.photoPaused) this.startPhotoTimer();
+    },
+
+    async onTogglePhotoPause() {
+      if (!this.curItem || !this.curItem.isImages) return;
+      const wantPause = !this.photoPaused;
+      this.photoPaused = wantPause;
+      this.play = Object.assign({}, this.play, { state: wantPause ? 'paused' : 'playing' });
+      if (this.bgmPlaying && this.play && this.play.session) {
+        try {
+          await togglePlay(this.makeCtx(this.gen), wantPause);
+        } catch (e) { /* best-effort */ }
+      }
+      if (wantPause) {
+        this.clearPhotoTimer();
+      } else {
+        this.startPhotoTimer();
+      }
     },
 
     clearAnimTimers() {
+      this.clearPhotoTimer();
+      this.clearPtTapTimer();
       if (this._drawerCloseTimer) {
         clearTimeout(this._drawerCloseTimer);
         this._drawerCloseTimer = 0;
@@ -1574,16 +2862,27 @@ export default {
         clearTimeout(this._msgReadyTimer);
         this._msgReadyTimer = 0;
       }
+      this._stopChatLivePoll();
+      this._stopMsgListPoll();
+      if (this._msgSentSyncTimer) {
+        clearTimeout(this._msgSentSyncTimer);
+        this._msgSentSyncTimer = 0;
+      }
     },
 
     currentVideoAreaBox() {
+      if (this.isPortraitMode) {
+        if (this.immersive) return this.L.boxes.ptFull;
+        if (this.showDrawer) return this.L.boxes.ptSheet;
+        return this.L.boxes.ptMain;
+      }
       if (this.immersive) return this.L.boxes.full;
       if (this.showDrawer) return this.L.boxes.drawer;
       return this.L.boxes.wide;
     },
 
     showToast(msg, ms) {
-      this.toastText = String(msg || '');
+      this.toastText = clipText(String(msg || ''), 20);
       if (this._toastTimer) clearTimeout(this._toastTimer);
       this._toastTimer = setTimeout(() => {
         this.toastText = '';
@@ -1629,10 +2928,42 @@ export default {
         logWarn('[douyin] bootstrap err: ' + ((e && e.message) || e));
       }
 
+      // Warm emoji map non-blocking so comment rich emojis resolve early
+      this.ensureEmojiMap();
+
       if (this.loggedIn) {
         await this.refreshSelfProfile();
       }
 
+      if (shouldShowModePicker(this.settings)) {
+        this.bootSplash = false;
+        this.bootSplashError = false;
+        this.showModePicker = true;
+        return;
+      }
+
+      await this.startInitialFeedBoot();
+    },
+
+    async onPickUiMode(mode) {
+      const next = mode === 'portrait' ? 'portrait' : 'landscape';
+      this.settings = Object.assign({}, this.settings, { uiMode: next, uiModeChosen: true });
+      await saveVideoSettings(this.settings);
+      this.showModePicker = false;
+      this.ptSubPage = '';
+      this.drawerOpen = false;
+      this.drawerClosing = false;
+      this.immersive = false;
+      await this.startInitialFeedBoot();
+    },
+
+    async startInitialFeedBoot() {
+      this.bootSplash = true;
+      this.bootSplashError = false;
+      this.bootSplashText = '正在加载视频';
+      this.tab = 'feed';
+      this.mode = 'play';
+      this.ptSubPage = '';
       this.play = Object.assign({}, this.play, { state: 'loading', note: '正在加载视频' });
       await this.loadFeed(true);
       if (this.tab === 'feed' && this.mode === 'play') {
@@ -1680,10 +3011,13 @@ export default {
       this.gen++;
       this._openingPlay = false;
       this.stopPoll();
+      this.clearPhotoTimer();
       this.clearBarTimer();
       this.clearTapTimer();
       this.clearAnimTimers();
       this._seeking = false;
+      this.photoPaused = false;
+      this.bgmPlaying = false;
       player.stopSync();
       this.play = emptyPlay();
       this.immersive = false;
@@ -1696,8 +3030,10 @@ export default {
 
     async selectTab(id) {
       if (id === 'feed') {
-        const alreadyFeed = this.mode === 'play' && this.tab === 'feed' && this.play.session && !this.playFromSub;
+        const hasActiveFeed = !!(this.play.session || (this.curItem && this.curItem.isImages && (this.play.state === 'playing' || this.play.state === 'paused')));
+        const alreadyFeed = this.mode === 'play' && this.tab === 'feed' && hasActiveFeed && !this.playFromSub && !this.ptSubPage;
         this.tab = 'feed';
+        this.ptSubPage = '';
         this.playFromSub = false;
         this.immersive = false;
         if (alreadyFeed) return;
@@ -1724,12 +3060,15 @@ export default {
       if (id === 'follow') {
         if (!this.loggedIn) {
           if (this.mode === 'play') this.stopPlaybackForBrowse();
+          this.ptSubPage = '';
           this.mode = 'browse';
           this.tab = 'follow';
           return;
         }
-        const alreadyFollow = this.mode === 'play' && this.tab === 'follow' && this.play.session && !this.playFromSub;
+        const hasActiveFollow = !!(this.play.session || (this.curItem && this.curItem.isImages && (this.play.state === 'playing' || this.play.state === 'paused')));
+        const alreadyFollow = this.mode === 'play' && this.tab === 'follow' && hasActiveFollow && !this.playFromSub && !this.ptSubPage;
         this.tab = 'follow';
+        this.ptSubPage = '';
         this.playFromSub = false;
         this.immersive = false;
         if (alreadyFollow) return;
@@ -1762,6 +3101,7 @@ export default {
         this.stopPlaybackForBrowse();
       }
       this.bootSplash = false;
+      this.ptSubPage = '';
       this.mode = 'browse';
       this.tab = id;
       if (id === 'search') {
@@ -1769,9 +3109,22 @@ export default {
           this.loadSearchHome(false);
         }
       }
+      if (id !== 'msg') {
+        this._stopChatLivePoll();
+        this._stopMsgListPoll();
+      }
       if (id === 'msg' && this.loggedIn) {
-        if (this.msgConvs.length === 0) this.loadMessages(true);
-        else if (this.msgItems.length > 0) this.scrollMsgToBottom(this._msgSelectGen);
+        if (this.msgConvs.length === 0) {
+          this.loadMessages(true);
+        } else {
+          this._pollConversationListSilent(true);
+          if (!this.isPortraitMode && this.activeConv) {
+            this._pollActiveChatMessages(this.activeConv, this._msgSelectGen || 0);
+            this._startChatLivePoll(this.activeConv, this._msgSelectGen || 0);
+            if (this.msgItems.length > 0) this.scrollMsgToBottom(this._msgSelectGen);
+          }
+        }
+        this._startMsgListPoll();
       }
       if (id === 'mine') this.refreshMineView();
     },
@@ -1808,17 +3161,74 @@ export default {
       }
     },
 
-    /* ---------------- FEED (推荐: tab/feed) & DISCOVER (精选: module/feed) ---------------- */
+    /* ---------------- FEED (推荐: tab/feed or mobile /aweme/v1/feed/) ---------------- */
     async loadFeed(reset) {
       if (this.feedLoading) return;
       this.feedLoading = true;
       this.feedError = '';
       if (reset) {
         this.feedRefreshIdx = 1;
+        this.mobileFeedCursor = 0;
         this.feedStatusText = '加载中…';
       }
       try {
         if (!this.client.jar.get('ttwid')) await this.client.bootstrap();
+
+        if (this.isPortraitMode) {
+          const portraitOnly = this.settings.portraitFilter === 'portrait_only';
+          const collected = [];
+          const seenMob = {};
+          const maxBatches = reset ? 3 : 1;
+          for (let b = 0; b < maxBatches; b++) {
+            const curCursor = (reset && b === 0) ? 0 : this.mobileFeedCursor;
+            const res = await this.client.getMobileFeed({
+              count: 6,
+              maxCursor: curCursor,
+              pullType: (reset && b === 0) ? 0 : 2
+            });
+            const rawList = (res && Array.isArray(res.aweme_list)) ? res.aweme_list : [];
+            const batchNorm = [];
+            for (let i = 0; i < rawList.length; i++) {
+              const item = normalizeAweme(rawList[i]);
+              if (item && !seenMob[item.id]) {
+                batchNorm.push(item);
+              }
+            }
+            const filtered = portraitOnly
+              ? batchNorm.filter(function (it) { return it.isPortrait || it.isImages; })
+              : batchNorm;
+            const chosen = filtered.length > 0 ? filtered : batchNorm;
+            for (let i = 0; i < chosen.length; i++) {
+              const item = chosen[i];
+              if (!seenMob[item.id]) {
+                seenMob[item.id] = true;
+                collected.push(item);
+              }
+            }
+            this.mobileFeedCursor = Number(res && res.max_cursor) || 0;
+            if (!reset || collected.length >= 5 || rawList.length === 0) break;
+          }
+
+          if (reset) {
+            this.feedItems = collected;
+          } else {
+            const seen = {};
+            const merged = this.feedItems.slice();
+            for (let i = 0; i < merged.length; i++) seen[merged[i].id] = true;
+            for (let i = 0; i < collected.length; i++) {
+              if (!seen[collected[i].id]) {
+                merged.push(collected[i]);
+                seen[collected[i].id] = true;
+              }
+            }
+            this.feedItems = merged;
+          }
+          this.feedStatusText = this.feedItems.length > 0 ? ('共 ' + this.feedItems.length + ' 条') : '暂无内容';
+          saveCookiesDebounced(this.client.exportCookies());
+          logWarn('[douyin] mobile/feed ok count=' + collected.length + ' total=' + this.feedItems.length);
+          return;
+        }
+
         const filterIds = (!reset && this.feedItems.length > 0)
           ? this.feedItems.slice(-20).map(function (x) { return x.id; }).join(',')
           : '';
@@ -1879,13 +3289,13 @@ export default {
           this.feedItems = merged;
         }
         this.feedStatusText = this.feedItems.length > 0 ? ('共 ' + this.feedItems.length + ' 条') : '暂无内容';
-        saveCookies(this.client.exportCookies());
+        saveCookiesDebounced(this.client.exportCookies());
         logWarn('[douyin] tab/feed ok count=' + normalized.length + ' total=' + this.feedItems.length);
       } catch (e) {
         const msg = (e && e.message) || '加载失败';
         this.feedError = msg;
         this.feedStatusText = '加载失败';
-        logWarn('[douyin] tab/feed err: ' + msg);
+        logWarn('[douyin] feed err: ' + msg);
       } finally {
         this.feedLoading = false;
       }
@@ -2125,7 +3535,7 @@ export default {
           this.searchStatusText = this.searchVideoItems.length > 0 ? ('共 ' + this.searchVideoItems.length + ' 条结果') : '暂无结果';
           logWarn('[douyin] search/' + sub + ' ok kw=' + kw.length + ' count=' + parsed.items.length + ' total=' + this.searchVideoItems.length);
         }
-        saveCookies(this.client.exportCookies());
+        saveCookiesDebounced(this.client.exportCookies());
       } catch (e) {
         if (this._searchGen !== myGen) return;
         const msg = (e && e.message) || '搜索失败';
@@ -2145,6 +3555,7 @@ export default {
     onPlaySearchVideo(idx) {
       this._prevMode = 'browse';
       this._prevTab = 'search';
+      this.ptSubPage = '';
       this.playFromSub = true;
       this.drawerOpen = false;
       this.playlist = this.searchVideoItems.slice();
@@ -2214,7 +3625,7 @@ export default {
         this.followLevel = Number(res && res.level) || 1;
         this.followHasMore = !!(res && res.has_more && this.followCursor > 0);
         this.followStatusText = this.followItems.length > 0 ? ('共 ' + this.followItems.length + ' 条') : '暂无动态';
-        saveCookies(this.client.exportCookies());
+        saveCookiesDebounced(this.client.exportCookies());
         logWarn('[douyin] follow/feed ok count=' + items.length + ' total=' + this.followItems.length);
       } catch (e) {
         const msg = (e && e.message) || '关注动态加载失败';
@@ -2252,17 +3663,26 @@ export default {
       await updateVideoRect(this.makeCtx(this.gen), this.play.session, box);
     },
 
-    async playItem(item, startMs, dir) {
+    async playItem(item, startMs, dir, opts) {
       if (!item) return;
+      const preserveComments = !!(opts && opts.preserveComments && this.curItem && this.curItem.id === item.id);
       const myGen = ++this.gen;
       this.stopPoll();
+      this.clearPhotoTimer();
       this.clearBarTimer();
       this.clearTapTimer();
       this._seeking = false;
       this.barVisible = false;
+      this.photoIdx = 0;
+      this.photoDir = '';
+      this.photoAnimKey++;
+      this.photoPaused = false;
+      this.bgmPlaying = false;
+      this.cmtDraft = '';
       this.switchDir = dir || '';
       this.stageAnimKey++;
       this.curItem = Object.assign({}, emptyItem(), item);
+      this.ptSubPage = '';
       this.mode = 'play';
       this.play = {
         state: 'loading',
@@ -2272,26 +3692,71 @@ export default {
         frames: 0,
         note: ''
       };
-      this.rightTab = 'cmt';
-      this.comments = [];
-      this.cmtCursor = 0;
-      this.cmtHasMore = false;
-      this.cmtError = '';
-      this.cmtTotal = Number(item.commentCount) || 0;
-      this.relatedItems = [];
+      if (!preserveComments) {
+        this.rightTab = 'cmt';
+        this.comments = [];
+        this.cmtCursor = 0;
+        this.cmtHasMore = false;
+        this.cmtError = '';
+        this.cmtTotal = Number(item.commentCount) || 0;
+        this.relatedItems = [];
+      }
       this._everPlayed = false;
       this._recoverCount = 0;
       this._noFrameAt = Date.now();
       this._stallAt = 0;
       this._lastFrames = -1;
+      this._lastPosMs = Number(startMs) || 0;
       this._openingPlay = true;
 
       await closeSession(this.makeCtx(myGen));
       if (this.gen !== myGen) return;
 
+      if (item.isImages) {
+        this._openingPlay = false;
+        this.bootSplash = false;
+        this.bootSplashError = false;
+        this.play = {
+          state: 'playing',
+          session: null,
+          positionMs: 0,
+          durationMs: Number(item.durationMs) || 30000,
+          frames: 1,
+          note: ''
+        };
+        this.startPhotoTimer();
+        if (item.bgmUrl) {
+          openAudioBgm(this.makeCtx(myGen), {
+            url: item.bgmUrl,
+            durationMs: Number(item.durationMs) || 30000
+          }).then((br) => {
+            if (this.gen !== myGen || !br || !br.ok) return;
+            this.play = Object.assign({}, this.play, { session: br.session });
+            this.bgmPlaying = true;
+          }).catch(() => { /* silently continue slideshow without BGM */ });
+        }
+        if (this.drawerOpen && !this.drawerClosing && this.drawerMode === 'cmt' && (!preserveComments || this.comments.length === 0)) {
+          this.loadComments(item.id, true, myGen);
+        }
+        if (!this.playFromSub && this.tab === 'feed' && this.playlistIdx >= this.playlist.length - 3 && !this.feedLoading) {
+          this.loadFeed(false).then(() => {
+            if (!this.playFromSub && this.tab === 'feed' && this.feedItems.length > this.playlist.length) {
+              this.playlist = this.feedItems.slice();
+            }
+          });
+        } else if (!this.playFromSub && this.tab === 'follow' && this.followHasMore && this.playlistIdx >= this.playlist.length - 3 && !this.followLoading) {
+          this.loadFollowFeed(false).then(() => {
+            if (!this.playFromSub && this.tab === 'follow' && this.followItems.length > this.playlist.length) {
+              this.playlist = this.followItems.slice();
+            }
+          });
+        }
+        return;
+      }
+
       const areaBox = this.currentVideoAreaBox();
       const r = await openVideo(this.makeCtx(myGen), item, {
-        portrait: false,
+        portrait: this.isPortraitMode,
         full: this.immersive,
         areaBox: areaBox,
         startMs: Number(startMs) || 0
@@ -2319,8 +3784,11 @@ export default {
       this.barVisible = false;
       this.startPoll(myGen);
 
-      // Prefetch first page of comments so tapping Comment opens instantly
-      this.loadComments(item.id, true, myGen);
+      // Only load comments immediately if the comment drawer is already open;
+      // otherwise load lazily when the user taps Comment (avoids swipe jank & 4-wide image downloads).
+      if (this.drawerOpen && !this.drawerClosing && this.drawerMode === 'cmt' && (!preserveComments || this.comments.length === 0)) {
+        this.loadComments(item.id, true, myGen);
+      }
 
       // Prefetch next batch when approaching end of active feed playlist
       if (!this.playFromSub && this.tab === 'feed' && this.playlistIdx >= this.playlist.length - 3 && !this.feedLoading) {
@@ -2392,16 +3860,24 @@ export default {
           this._lastFrames = st.frames;
         }
 
-        const nextState = st.state === 'paused' ? 'paused' : (st.state === 'error' ? 'error' : this.play.state);
+        const nextState = st.state === 'playing'
+          ? 'playing'
+          : (st.state === 'paused' ? 'paused' : (st.state === 'error' ? 'error' : this.play.state));
         const nextPos = this._seeking
           ? this.play.positionMs
-          : ((typeof st.positionMs === 'number' && isFinite(st.positionMs)) ? st.positionMs : this.play.positionMs);
-        this.play = Object.assign({}, this.play, {
-          state: st.state === 'playing' ? 'playing' : nextState,
-          positionMs: nextPos,
-          frames: st.frames,
-          note: ''
-        });
+          : ((typeof st.positionMs === 'number' && isFinite(st.positionMs)) ? st.positionMs : this._lastPosMs);
+        this._lastPosMs = nextPos;
+
+        const stateChanged = (nextState !== this.play.state) || (this.play.note !== '');
+        const posSecChanged = this.barVisible && !this._seeking &&
+          Math.floor(nextPos / 1000) !== Math.floor((Number(this.play.positionMs) || 0) / 1000);
+        if (stateChanged || posSecChanged) {
+          this.play = Object.assign({}, this.play, {
+            state: nextState,
+            positionMs: this.barVisible ? nextPos : this.play.positionMs,
+            note: ''
+          });
+        }
       }, 1000);
     },
 
@@ -2422,11 +3898,18 @@ export default {
     },
 
     async onTogglePlayPause() {
+      if (this.curItem && this.curItem.isImages) {
+        await this.onTogglePhotoPause();
+        return;
+      }
       if (this.play.state !== 'playing' && this.play.state !== 'paused') return;
       const wantPause = this.play.state === 'playing';
       const r = await togglePlay(this.makeCtx(this.gen), wantPause);
       if (r.ok) {
-        this.play = Object.assign({}, this.play, { state: wantPause ? 'paused' : 'playing' });
+        this.play = Object.assign({}, this.play, {
+          state: wantPause ? 'paused' : 'playing',
+          positionMs: this.currentPlayPosMs()
+        });
         if (wantPause) {
           this.clearBarTimer();
           this.barVisible = true;
@@ -2441,14 +3924,22 @@ export default {
       const val = Number(e && (e.value !== undefined ? e.value : (e.detail && e.detail.value)));
       if (!isFinite(val)) return;
       this._seeking = true;
+      this._pendingSeekMs = val;
+      this._lastPosMs = val;
       this.clearBarTimer();
-      this.play = Object.assign({}, this.play, { positionMs: val });
+      const now = Date.now();
+      if (now - (this._lastSeekUiAt || 0) >= 100) {
+        this._lastSeekUiAt = now;
+        this.play = Object.assign({}, this.play, { positionMs: val });
+      }
     },
 
     onSeekChange(e) {
       const val = Number(e && (e.value !== undefined ? e.value : (e.detail && e.detail.value)));
       if (!isFinite(val)) return;
       this._seeking = false;
+      this._lastPosMs = val;
+      this._lastSeekUiAt = 0;
       const dur = Number(this.play.durationMs) || Number(this.curItem.durationMs) || 0;
       this.play = Object.assign({}, this.play, { positionMs: val });
       this.scheduleBarAutoHide();
@@ -2497,6 +3988,8 @@ export default {
       } else {
         if (this.comments.length === 0 && !this.cmtLoading && this.curItem.id) {
           this.loadComments(this.curItem.id, true, this.gen);
+        } else if (this.comments.length > 0) {
+          this.hydrateCommentMedia(this.comments, this.gen);
         }
       }
     },
@@ -2600,7 +4093,7 @@ export default {
       const resumeItem = (this.mode === 'play' && this.curItem && this.curItem.id && this.play && this.play.session)
         ? Object.assign({}, this.curItem)
         : null;
-      const resumePos = Number(this.play && this.play.positionMs) || 0;
+      const resumePos = this.currentPlayPosMs();
       if (resumeItem) {
         // Release hardware KMS plane before opening system keyboard so video does not cover IME
         this.gen++;
@@ -2706,7 +4199,7 @@ export default {
             });
           }
 
-          saveCookies(this.client.exportCookies());
+          saveCookiesDebounced(this.client.exportCookies());
           this.showShareNotice('已分享给 ' + targetFriend.displayName);
           this.showToast('已分享给 ' + targetFriend.displayName);
         } else {
@@ -2775,6 +4268,14 @@ export default {
         this.barVisible = false;
         if (dy < 0) this.onPlayNext();
         else this.onPlayPrev();
+        return;
+      }
+      if (this.curItem && this.curItem.isImages && Math.abs(dx) >= 36 && Math.abs(dx) > Math.abs(dy)) {
+        this._stageSwiped = true;
+        this._lastSwipeAt = now;
+        this.clearTapTimer();
+        if (dx < 0) this.onPhotoNext();
+        else this.onPhotoPrev();
         return;
       }
       if (!this.immersive && Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy)) {
@@ -2849,13 +4350,209 @@ export default {
       this.playItem(this.playlist[this.playlistIdx], 0, 'next');
     },
 
+    onPtStageTS(e) {
+      const ts = (e && e.changedTouches) || [];
+      if (ts.length > 0) {
+        this._ptStartX = Number(ts[0].pageX) || 0;
+        this._ptStartY = Number(ts[0].pageY) || 0;
+        this._ptSwiped = false;
+      }
+    },
+
+    onPtStageTE(e) {
+      const ts = (e && e.changedTouches) || [];
+      if (ts.length === 0) return;
+      const now = Date.now();
+      if (now - (this._ptLastSwipeAt || 0) < 220) return;
+      const endX = Number(ts[0].pageX);
+      const endY = Number(ts[0].pageY);
+      if (!isFinite(endY) && !isFinite(endX)) return;
+      const dx = isFinite(endX) ? (endX - this._ptStartX) : 0;
+      const dy = isFinite(endY) ? (endY - this._ptStartY) : 0;
+      if (Math.abs(dy) >= 34 && Math.abs(dy) >= Math.abs(dx)) {
+        this._ptSwiped = true;
+        this._ptLastSwipeAt = now;
+        this.clearPtTapTimer();
+        this.clearBarTimer();
+        this.barVisible = false;
+        if (dy < 0) this.onPlayNext();
+        else this.onPlayPrev();
+        return;
+      }
+      if (Math.abs(dx) >= 36 && Math.abs(dx) > Math.abs(dy) && this.curItem && this.curItem.isImages) {
+        this._ptSwiped = true;
+        this._ptLastSwipeAt = now;
+        this.clearPtTapTimer();
+        if (dx < 0) this.onPhotoNext();
+        else this.onPhotoPrev();
+      }
+    },
+
+    onPtStageTap() {
+      const now = Date.now();
+      if (this._ptSwiped || (now - (this._ptLastSwipeAt || 0) < 320)) {
+        this._ptSwiped = false;
+        return;
+      }
+      if (this.play.state === 'loading' || this.play.state === 'error') return;
+      if (now - (this._ptLastTapAt || 0) < DUP_TAP_MS) return;
+      this._ptLastTapAt = now;
+
+      if (this._ptTapTimer) {
+        clearTimeout(this._ptTapTimer);
+        this._ptTapTimer = 0;
+        this.onTogglePlayPause();
+        return;
+      }
+      this._ptTapTimer = setTimeout(() => {
+        this._ptTapTimer = 0;
+        if (this.curItem && this.curItem.isImages) return;
+        this.toggleBarVisible();
+      }, DOUBLE_TAP_MS);
+    },
+
+    selectPtTab(id) {
+      this.ptSubPage = '';
+      this.selectTab(id);
+    },
+
+    onOpenPtSetting() {
+      this._stopChatLivePoll();
+      this._stopMsgListPoll();
+      if (this.mode === 'play') {
+        this.stopPlaybackForBrowse();
+      }
+      this.bootSplash = false;
+      this._prevMode = this.mode;
+      this._prevTab = this.tab;
+      this.ptSubPage = 'setting';
+    },
+
+    onOpenPtSearch() {
+      this._stopChatLivePoll();
+      this._stopMsgListPoll();
+      if (this.mode === 'play') {
+        this.stopPlaybackForBrowse();
+      }
+      this.bootSplash = false;
+      this._prevMode = this.mode;
+      this._prevTab = this.tab;
+      this.ptSubPage = 'search';
+      if (this.searchHotWords.length === 0 || this.searchSuggestWords.length === 0) {
+        this.loadSearchHome(false);
+      }
+    },
+
+    onBackPtSearch() {
+      if (this.searchView === 'result') {
+        this.searchView = 'home';
+        this.searchNeedLogin = false;
+        this.searchError = '';
+        return;
+      }
+      this.onClosePtSubPage();
+    },
+
+    onClosePtSubPage() {
+      this.ptSubPage = '';
+      if (this.tab === 'feed' || this.tab === 'follow') {
+        this.selectTab(this.tab);
+      } else {
+        this.mode = 'browse';
+        if (this.tab === 'msg' && this.loggedIn) {
+          this._pollConversationListSilent(true);
+          this._startMsgListPoll();
+        }
+      }
+    },
+
+    onSelectPtConv(conv) {
+      if (!conv) return;
+      this._stopMsgListPoll();
+      this.ptSubPage = 'chat';
+      this.selectConversation(conv);
+    },
+
+    onClosePtChat() {
+      this._stopChatLivePoll();
+      this.ptSubPage = '';
+      this.tab = 'msg';
+      this.mode = 'browse';
+      if (this.loggedIn) {
+        this._pollConversationListSilent(true);
+        this._startMsgListPoll();
+      }
+    },
+
+    onRefreshPtChat() {
+      if (this.activeConv) this.selectConversation(this.activeConv);
+    },
+
+    onOpenChatVideo(m) {
+      this.onPlayImVideo(m);
+    },
+
+    onOpenMsgInput() {
+      this.onComposeMessage();
+    },
+
+    onSendMsg() {
+      this.onSendMessage();
+    },
+
+    onSendShareVideo(f) {
+      this.onShareToFriend(f);
+    },
+
+    onFollowSpaceUser() {
+      this.onToggleFollowAuthor();
+    },
+
+    async onOpenCommentInput() {
+      const resumeItem = (this.mode === 'play' && this.curItem && this.curItem.id && !this.curItem.isImages && this.play && this.play.session)
+        ? Object.assign({}, this.curItem)
+        : null;
+      const resumePos = this.currentPlayPosMs();
+      if (resumeItem) {
+        // Release hardware KMS plane before opening system IME so video never covers keyboard
+        this.gen++;
+        this._openingPlay = false;
+        this.stopPoll();
+        this.clearBarTimer();
+        player.stopSync();
+        this.play = Object.assign({}, this.play, { state: 'idle', session: null });
+        closeSession(this.makeCtx(this.gen));
+      }
+      this._imBusy = true;
+      try {
+        const r = await input.open({ value: this.cmtDraft || '', placeholder: '说点什么…', maxlength: 120 });
+        if (r && r.confirmed) {
+          this.cmtDraft = String(r.text || '').trim();
+        }
+      } finally {
+        this._imBusy = false;
+        if (resumeItem && this.mode === 'play') {
+          const latest = (this.curItem && this.curItem.id === resumeItem.id) ? this.curItem : resumeItem;
+          this.playItem(latest, resumePos);
+        }
+      }
+    },
+
+    onSendComment() {
+      if (!String(this.cmtDraft || '').trim()) {
+        this.onOpenCommentInput();
+        return;
+      }
+      this.showToast('暂不支持发布评论');
+    },
+
     async onCyclePlayQuality() {
       const next = nextQuality(this.settings.quality);
       this.settings = Object.assign({}, this.settings, { quality: next });
       await saveVideoSettings(this.settings);
       this.showToast('清晰度 ' + next.toUpperCase());
-      if (this.mode === 'play' && this.curItem && this.curItem.id) {
-        const pos = Number(this.play.positionMs) || 0;
+      if (this.mode === 'play' && this.curItem && this.curItem.id && !this.curItem.isImages) {
+        const pos = this.currentPlayPosMs();
         this.playItem(this.curItem, pos);
       }
     },
@@ -2864,15 +4561,215 @@ export default {
       this.stopPlaybackForBrowse();
       this.playFromSub = false;
       this.mode = this._prevMode || 'browse';
+      if (this.isPortraitMode && this._prevMode === 'space') {
+        this.ptSubPage = 'space';
+        return;
+      }
       if (this.mode === 'browse' && this._prevTab) {
         this.tab = this._prevTab;
-        if (this.tab === 'msg' && this.msgItems.length > 0) {
-          this.scrollMsgToBottom(this._msgSelectGen);
+        if (this.isPortraitMode && this.tab === 'search') {
+          this.ptSubPage = 'search';
+        } else if (this.isPortraitMode && this.tab === 'msg' && this.activeConvId) {
+          this.ptSubPage = 'chat';
+          if (this.loggedIn && this.activeConv) {
+            this._pollActiveChatMessages(this.activeConv, this._msgSelectGen || 0);
+            this._startChatLivePoll(this.activeConv, this._msgSelectGen || 0);
+          }
+        } else if (this.tab === 'msg') {
+          if (this.msgItems.length > 0) this.scrollMsgToBottom(this._msgSelectGen);
+          if (this.loggedIn) {
+            this._pollConversationListSilent(true);
+            this._startMsgListPoll();
+            if (!this.isPortraitMode && this.activeConv) {
+              this._pollActiveChatMessages(this.activeConv, this._msgSelectGen || 0);
+              this._startChatLivePoll(this.activeConv, this._msgSelectGen || 0);
+            }
+          }
         }
       }
     },
 
     /* ---------------- COMMENTS & RELATED ---------------- */
+    ensureEmojiMap() {
+      if (this._emojiMap && Object.keys(this._emojiMap).length > 0) {
+        return Promise.resolve(this._emojiMap);
+      }
+      if (this._emojiLoadPromise) {
+        return this._emojiLoadPromise;
+      }
+      const self = this;
+      const p = this.client.getEmojiList().then(function (res) {
+        const mapped = buildEmojiMap(res);
+        const cnt = mapped ? Object.keys(mapped).length : 0;
+        if (cnt > 0) {
+          self._emojiMap = mapped;
+          return mapped;
+        }
+        self._emojiLoadPromise = null;
+        logWarn('[douyin] emoji list returned 0 entries');
+        return {};
+      }).catch(function (e) {
+        self._emojiLoadPromise = null;
+        logWarn('[douyin] emoji list err: ' + ((e && e.message) || e));
+        return {};
+      });
+      this._emojiLoadPromise = p;
+      return p;
+    },
+
+    _applyCachedCommentMedia(resolvedMap) {
+      if (!resolvedMap || typeof resolvedMap !== 'object') return;
+      const keys = Object.keys(resolvedMap);
+      if (keys.length === 0) return;
+
+      function patchOne(c) {
+        if (!c || typeof c !== 'object') return c;
+        let changed = false;
+        let nextTokens = c.tokens;
+        if (Array.isArray(c.tokens) && c.tokens.length > 0) {
+          let tokChanged = false;
+          const mappedTokens = new Array(c.tokens.length);
+          for (let i = 0; i < c.tokens.length; i++) {
+            const tk = c.tokens[i];
+            if (tk && tk.type === 'emoji' && tk.key && !tk.src && resolvedMap[tk.key]) {
+              mappedTokens[i] = Object.assign({}, tk, { src: resolvedMap[tk.key] });
+              tokChanged = true;
+            } else {
+              mappedTokens[i] = tk;
+            }
+          }
+          if (tokChanged) {
+            nextTokens = mappedTokens;
+            changed = true;
+          }
+        }
+        let nextStickerSrc = c.stickerSrc;
+        if (c.stickerKey && !c.stickerSrc && resolvedMap[c.stickerKey]) {
+          nextStickerSrc = resolvedMap[c.stickerKey];
+          changed = true;
+        }
+        let nextImages = c.images;
+        if (Array.isArray(c.images) && c.images.length > 0) {
+          let imgChanged = false;
+          const mappedImages = new Array(c.images.length);
+          for (let i = 0; i < c.images.length; i++) {
+            const im = c.images[i];
+            if (im && im.key && !im.src && resolvedMap[im.key]) {
+              mappedImages[i] = Object.assign({}, im, { src: resolvedMap[im.key] });
+              imgChanged = true;
+            } else {
+              mappedImages[i] = im;
+            }
+          }
+          if (imgChanged) {
+            nextImages = mappedImages;
+            changed = true;
+          }
+        }
+        let nextReplies = c.replies;
+        if (Array.isArray(c.replies) && c.replies.length > 0) {
+          let repChanged = false;
+          const mappedReplies = new Array(c.replies.length);
+          for (let i = 0; i < c.replies.length; i++) {
+            const nr = patchOne(c.replies[i]);
+            mappedReplies[i] = nr;
+            if (nr !== c.replies[i]) repChanged = true;
+          }
+          if (repChanged) {
+            nextReplies = mappedReplies;
+            changed = true;
+          }
+        }
+        if (!changed) return c;
+        return Object.assign({}, c, {
+          tokens: nextTokens,
+          stickerSrc: nextStickerSrc,
+          images: nextImages,
+          replies: nextReplies
+        });
+      }
+
+      const list = Array.isArray(this.comments) ? this.comments : [];
+      if (list.length === 0) return;
+      let anyChanged = false;
+      const nextComments = new Array(list.length);
+      for (let i = 0; i < list.length; i++) {
+        const nc = patchOne(list[i]);
+        nextComments[i] = nc;
+        if (nc !== list[i]) anyChanged = true;
+      }
+      if (anyChanged) {
+        this.comments = nextComments;
+      }
+    },
+
+    async hydrateCommentMedia(commentList, myGen) {
+      if (!Array.isArray(commentList) || commentList.length === 0) return;
+      const seen = {};
+      const tasks = [];
+      for (let i = 0; i < commentList.length; i++) {
+        const c = commentList[i];
+        if (!c || typeof c !== 'object') continue;
+        if (Array.isArray(c.tokens)) {
+          for (let j = 0; j < c.tokens.length; j++) {
+            const tk = c.tokens[j];
+            if (tk && tk.type === 'emoji' && tk.url && tk.key && !tk.src && !seen[tk.key]) {
+              seen[tk.key] = true;
+              tasks.push({ key: tk.key, url: tk.url });
+            }
+          }
+        }
+        if (c.stickerNeedsCache && c.stickerUrl && c.stickerKey && !c.stickerSrc && !seen[c.stickerKey]) {
+          seen[c.stickerKey] = true;
+          tasks.push({ key: c.stickerKey, url: c.stickerUrl });
+        }
+        if (Array.isArray(c.images)) {
+          for (let j = 0; j < c.images.length; j++) {
+            const im = c.images[j];
+            if (im && im.needsCache && im.url && im.key && !im.src && !seen[im.key]) {
+              seen[im.key] = true;
+              tasks.push({ key: im.key, url: im.url });
+            }
+          }
+        }
+      }
+      if (tasks.length === 0) return;
+
+      const BATCH = 4;
+      let pendingResolved = {};
+      let pendingCount = 0;
+      let lastFlushAt = Date.now();
+      for (let i = 0; i < tasks.length; i += BATCH) {
+        if (this.gen !== myGen) return;
+        if (!(this.drawerOpen && !this.drawerClosing && this.drawerMode === 'cmt')) return;
+        const slice = tasks.slice(i, i + BATCH);
+        const results = await Promise.all(slice.map(function (t) {
+          return cacheRemoteImage(t.url, t.key).then(function (localSrc) {
+            return { key: t.key, src: localSrc || '' };
+          }).catch(function () {
+            return { key: t.key, src: '' };
+          });
+        }));
+        if (this.gen !== myGen) return;
+        for (let j = 0; j < results.length; j++) {
+          if (results[j] && results[j].src) {
+            pendingResolved[results[j].key] = results[j].src;
+            pendingCount++;
+          }
+        }
+        const now = Date.now();
+        if (pendingCount > 0 && (now - lastFlushAt >= 450 || i + BATCH >= tasks.length)) {
+          this._applyCachedCommentMedia(pendingResolved);
+          pendingResolved = {};
+          pendingCount = 0;
+          lastFlushAt = now;
+        }
+      }
+      if (pendingCount > 0 && this.gen === myGen) {
+        this._applyCachedCommentMedia(pendingResolved);
+      }
+    },
+
     async loadComments(awemeId, reset, myGen) {
       if (this.cmtLoading && !reset) return;
       this.cmtLoading = true;
@@ -2884,16 +4781,21 @@ export default {
       try {
         const res = await this.client.getComments(awemeId, { cursor: this.cmtCursor, count: 15 });
         if (this.gen !== myGen) return;
+        const emojiMap = (this._emojiMap && Object.keys(this._emojiMap).length > 0)
+          ? this._emojiMap
+          : (await this.ensureEmojiMap());
+        if (this.gen !== myGen) return;
         const list = (res && Array.isArray(res.comments)) ? res.comments : [];
         const norm = [];
         for (let i = 0; i < list.length; i++) {
-          const c = normalizeComment(list[i]);
+          const c = normalizeComment(list[i], { emojiMap: emojiMap, lookupCache: getCachedImagePath });
           if (c) norm.push(c);
         }
         this.comments = reset ? norm : this.comments.concat(norm);
         this.cmtCursor = Number(res && res.cursor) || 0;
         this.cmtHasMore = !!(res && res.has_more);
         if (res && typeof res.total === 'number' && res.total > 0) this.cmtTotal = res.total;
+        this.hydrateCommentMedia(norm, myGen);
       } catch (e) {
         if (this.gen !== myGen) return;
         this.cmtError = (e && e.message) || '评论加载失败';
@@ -2920,16 +4822,23 @@ export default {
       }
       cmt.repliesLoading = true;
       this.comments = this.comments.slice();
+      const myGen = this.gen;
       try {
         const res = await this.client.getCommentReplies(this.curItem.id, cmt.cid, { cursor: 0, count: 10 });
+        if (this.gen !== myGen) return;
+        const emojiMap = (this._emojiMap && Object.keys(this._emojiMap).length > 0)
+          ? this._emojiMap
+          : (await this.ensureEmojiMap());
+        if (this.gen !== myGen) return;
         const list = (res && Array.isArray(res.comments)) ? res.comments : [];
         const norm = [];
         for (let i = 0; i < list.length; i++) {
-          const r = normalizeComment(list[i]);
+          const r = normalizeComment(list[i], { emojiMap: emojiMap, lookupCache: getCachedImagePath });
           if (r) norm.push(r);
         }
         cmt.replies = norm;
         cmt.repliesOpen = true;
+        this.hydrateCommentMedia(norm, myGen);
       } catch (e) {
         this.showToast('回复加载失败');
       } finally {
@@ -3016,7 +4925,7 @@ export default {
       this._actionResumePos = 0;
       if (this.mode === 'play') {
         this._actionResumeItem = this.curItem && this.curItem.id ? this.curItem : null;
-        this._actionResumePos = Number(this.play.positionMs) || 0;
+        this._actionResumePos = this.currentPlayPosMs();
         this.stopPlaybackForBrowse();
       }
       this.loginModal = {
@@ -3045,7 +4954,7 @@ export default {
       if (r && r.ok) {
         const cnt = Math.max(0, base + (next === 1 ? 1 : -1));
         this.syncItemState(awemeId, { liked: next === 1, diggCount: cnt, diggText: formatCount(cnt) });
-        saveCookies(this.client.exportCookies());
+        saveCookiesDebounced(this.client.exportCookies());
         this.showToast(next === 1 ? '已点赞' : '已取消点赞');
         return true;
       }
@@ -3085,7 +4994,7 @@ export default {
       if (r && r.ok) {
         const cnt = Math.max(0, base + (next === 1 ? 1 : -1));
         this.syncItemState(awemeId, { collected: next === 1, collectCount: cnt, collectText: formatCount(cnt) });
-        saveCookies(this.client.exportCookies());
+        saveCookiesDebounced(this.client.exportCookies());
         this.showToast(next === 1 ? '已收藏' : '已取消收藏');
         return true;
       }
@@ -3124,7 +5033,7 @@ export default {
       });
       if (r && r.ok) {
         this.syncAuthorFollow(secUserId, next === 1);
-        saveCookies(this.client.exportCookies());
+        saveCookiesDebounced(this.client.exportCookies());
         this.showToast(next === 1 ? '已关注' : '已取消关注');
         return true;
       }
@@ -3183,10 +5092,14 @@ export default {
         clearTimeout(this._msgReadyTimer);
         this._msgReadyTimer = 0;
       }
+      this._stopChatLivePoll();
+      this._stopMsgListPoll();
       this._spaceReturnMode = returnMode || 'browse';
+      this._spacePrevSub = this.ptSubPage || '';
       this.spaceClosing = false;
       this.spaceAnimKey++;
       this.mode = 'space';
+      if (this.isPortraitMode) this.ptSubPage = 'space';
       this.space = {
         secUid: secUid,
         uid: uid || '',
@@ -3229,7 +5142,7 @@ export default {
           loading: false,
           statusText: norm.length > 0 ? ('共 ' + norm.length + ' 个') : '暂无作品'
         });
-        saveCookies(this.client.exportCookies());
+        saveCookiesDebounced(this.client.exportCookies());
       } catch (e) {
         if (this._authorReqGen !== reqGen) return;
         const msg = (e && e.message) || '加载失败';
@@ -3285,6 +5198,7 @@ export default {
 
     onPlaySpaceVideo(idx) {
       this._prevMode = 'space';
+      this.ptSubPage = '';
       this.playFromSub = true;
       this.drawerOpen = false;
       this.playlist = this.space.posts.slice();
@@ -3294,6 +5208,27 @@ export default {
 
     onBackFromSpace() {
       if (this.spaceClosing) return;
+      if (this.isPortraitMode) {
+        const prevSub = this._spacePrevSub || '';
+        this._spacePrevSub = '';
+        if (this._spaceReturnMode === 'play' && (this.tab === 'feed' || this.tab === 'follow')) {
+          this.ptSubPage = '';
+          this.selectTab(this.tab);
+        } else {
+          this.ptSubPage = prevSub;
+          this.mode = 'browse';
+          if (this.loggedIn && this.tab === 'msg') {
+            if (prevSub === 'chat' && this.activeConv) {
+              this._pollActiveChatMessages(this.activeConv, this._msgSelectGen || 0);
+              this._startChatLivePoll(this.activeConv, this._msgSelectGen || 0);
+            } else if (!prevSub) {
+              this._pollConversationListSilent(true);
+              this._startMsgListPoll();
+            }
+          }
+        }
+        return;
+      }
       this.spaceClosing = true;
       this.spaceAnimKey++;
       if (this._spaceCloseTimer) clearTimeout(this._spaceCloseTimer);
@@ -3304,6 +5239,14 @@ export default {
           this.selectTab(this.tab);
         } else {
           this.mode = 'browse';
+          if (this.loggedIn && this.tab === 'msg') {
+            this._pollConversationListSilent(true);
+            this._startMsgListPoll();
+            if (this.activeConv) {
+              this._pollActiveChatMessages(this.activeConv, this._msgSelectGen || 0);
+              this._startChatLivePoll(this.activeConv, this._msgSelectGen || 0);
+            }
+          }
         }
       }, SPACE_OUT_MS);
     },
@@ -3353,19 +5296,19 @@ export default {
           if (this._mineReqGen !== reqGen) return;
           this.mineVideoItems = (r.aweme_list || []).map(normalizeAweme).filter(Boolean);
           this.mineEmptyText = this.mineVideoItems.length === 0 ? '暂无作品' : '';
-          saveCookies(this.client.exportCookies());
+          saveCookiesDebounced(this.client.exportCookies());
         } else if (targetSub === 'favorite') {
           const r = await this.client.getUserFavorite(this.selfUser.secUid, { maxCursor: 0, count: 16 });
           if (this._mineReqGen !== reqGen) return;
           this.mineVideoItems = (r.aweme_list || []).map(normalizeAweme).filter(Boolean);
           this.mineEmptyText = this.mineVideoItems.length === 0 ? '暂无喜欢内容或已设私密' : '';
-          saveCookies(this.client.exportCookies());
+          saveCookiesDebounced(this.client.exportCookies());
         } else if (targetSub === 'collect') {
           const r = await this.client.getCollectionList({ cursor: 0, count: 12 });
           if (this._mineReqGen !== reqGen) return;
           this.mineVideoItems = (r.aweme_list || []).map(normalizeAweme).filter(Boolean);
           this.mineEmptyText = this.mineVideoItems.length === 0 ? '暂无收藏内容' : '';
-          saveCookies(this.client.exportCookies());
+          saveCookiesDebounced(this.client.exportCookies());
         } else if (targetSub === 'following') {
           const r = await this.client.getFollowingList({ userId: this.selfUser.uid, secUserId: this.selfUser.secUid, count: 30 });
           if (this._mineReqGen !== reqGen) return;
@@ -3386,6 +5329,7 @@ export default {
     onPlayMineVideo(idx) {
       this._prevMode = 'browse';
       this._prevTab = 'mine';
+      this.ptSubPage = '';
       this.playFromSub = true;
       this.drawerOpen = false;
       this.playlist = this.mineVideoItems.slice();
@@ -3421,15 +5365,602 @@ export default {
       const lm = c.lastMessage || null;
       const lastText = lm ? formatImMessageText(lm.content, lm.messageType, titleText) : '无消息';
       const timeText = (lm && lm.timestampMs) ? formatTimeAgo(Math.floor(Number(lm.timestampMs) / 1000)) : '';
+      const streak = parseImStreak(c);
+      const sparkText = streak ? streak.text : '';
+      const sparkIcon = streak ? (SPARK_ICONS[streak.iconKey] || iconSparkNormal) : '';
+      const sparkCls = streak ? ('dy-spark-txt ' + streak.colorCls) : 'dy-spark-txt';
+      const sparkPtCls = streak ? ('dy-pt-spark-txt ' + streak.colorCls) : 'dy-pt-spark-txt';
+      const readCache = (this._imReadIndexMap && this._imReadIndexMap[c.conversationId]) || null;
+      const lastMsgRead = readCache ? isConvLastMsgRead(Object.assign({}, c, { isGroup: peer.isGroup }), readCache, selfUid) : false;
+      const localReadIdx = (this._imLocalReadIdxMap && this._imLocalReadIdxMap[c.conversationId]) || '';
+      const activeOpen = this._isChatViewVisible() && this.activeConvId === c.conversationId;
+      const hasUnread = activeOpen ? false : isConvUnread(c, selfUid, localReadIdx);
+      const ptTitleMax = sparkText ? 6 : 9;
+      const ptLastMax = lastMsgRead ? 12 : (hasUnread ? 13 : 15);
       return Object.assign({}, c, {
         isGroup: peer.isGroup,
         peerUid: peer.peerUid,
         peerSecUid: (u && u.secUid) || peer.peerSecUid,
         titleText: titleText,
+        ptTitleText: clipText(titleText, ptTitleMax),
         avatar: avatar,
         timeText: timeText,
-        lastText: lastText
+        lastText: lastText,
+        ptLastText: clipText(lastText, ptLastMax),
+        streak: streak,
+        sparkText: sparkText,
+        sparkIcon: sparkIcon,
+        sparkCls: sparkCls,
+        sparkPtCls: sparkPtCls,
+        lastMsgRead: lastMsgRead,
+        hasUnread: hasUnread
       });
+    },
+
+    _stopChatLivePoll() {
+      if (this._msgChatPollTimer) {
+        clearInterval(this._msgChatPollTimer);
+        this._msgChatPollTimer = 0;
+      }
+      this._chatPollTick = 0;
+    },
+
+    _stopMsgListPoll() {
+      if (this._msgListPollTimer) {
+        clearInterval(this._msgListPollTimer);
+        this._msgListPollTimer = 0;
+      }
+    },
+
+    _isChatViewVisible() {
+      if (this.isPortraitMode) return this.ptSubPage === 'chat' && !!this.activeConvId;
+      return this.mode === 'browse' && this.tab === 'msg' && !!this.activeConvId;
+    },
+
+    _isMsgListVisible() {
+      if (this.isPortraitMode) return this.mode === 'browse' && this.tab === 'msg' && !this.ptSubPage;
+      return this.mode === 'browse' && this.tab === 'msg';
+    },
+
+    _recordLocalRead(convId, idxStr) {
+      if (!convId || !idxStr || idxStr === '0') return;
+      if (!this._imLocalReadIdxMap) this._imLocalReadIdxMap = {};
+      const prev = this._imLocalReadIdxMap[convId] || '';
+      if (!prev || compareDecStr(idxStr, prev) > 0) {
+        this._imLocalReadIdxMap[convId] = String(idxStr);
+      }
+      let changed = false;
+      const next = (this.msgConvs || []).map(function (c) {
+        if (c && c.conversationId === convId && c.hasUnread) {
+          changed = true;
+          return Object.assign({}, c, { hasUnread: false });
+        }
+        return c;
+      });
+      if (changed) this.msgConvs = next;
+    },
+
+    _buildConvListSig(convs) {
+      if (!Array.isArray(convs) || convs.length === 0) return '';
+      const parts = [];
+      for (let i = 0; i < convs.length; i++) {
+        const c = convs[i];
+        if (!c) continue;
+        const lm = c.lastMessage || {};
+        const st = parseImStreak(c);
+        const rIdx = (c.settingInfo && c.settingInfo.readIndex) || '';
+        parts.push([
+          c.conversationId || '',
+          lm.serverMessageId || '',
+          lm.indexInConversationStr || lm.indexInConversation || '',
+          lm.timestampMs || 0,
+          st ? (st.text + ':' + st.iconKey) : '',
+          rIdx
+        ].join('|'));
+      }
+      return parts.join(';');
+    },
+
+    _startChatLivePoll(conv, myGen) {
+      this._stopChatLivePoll();
+      if (!conv || !conv.conversationId || !this.loggedIn || this._isBackground) return;
+      const self = this;
+      this._chatPollTick = 0;
+      this._msgChatPollTimer = setInterval(function () {
+        if (self._msgSelectGen !== myGen || !self._isChatViewVisible() || !self.loggedIn || self._isBackground) {
+          self._stopChatLivePoll();
+          return;
+        }
+        self._chatPollTick = (self._chatPollTick || 0) + 1;
+        const curConv = (self.activeConv && self.activeConv.conversationId === conv.conversationId) ? self.activeConv : conv;
+        self._pollActiveChatMessages(curConv, myGen);
+        if (self._chatPollTick % 2 === 0) {
+          self._refreshActiveChatReadReceipt(curConv, myGen, true);
+        }
+      }, CHAT_LIVE_POLL_MS);
+    },
+
+    _startMsgListPoll() {
+      this._stopMsgListPoll();
+      if (!this._isMsgListVisible() || !this.loggedIn || this._isBackground) return;
+      const self = this;
+      this._msgListPollTimer = setInterval(function () {
+        if (!self._isMsgListVisible() || !self.loggedIn || self._isBackground) {
+          self._stopMsgListPoll();
+          return;
+        }
+        self._pollConversationListSilent(false);
+      }, MSG_LIST_POLL_MS);
+    },
+
+    async _pollConversationListSilent(forceRefresh) {
+      if (!this.loggedIn || this._isBackground || this._imBusy || this.msgLoading || this._msgListSyncBusy) return;
+      this._msgListSyncBusy = true;
+      try {
+        if (!this.selfUser.uid) {
+          await this.refreshSelfProfile();
+        }
+        const res = await this.client.imGetInit();
+        if (!this.loggedIn || this._isBackground) return;
+        const convs = (res && Array.isArray(res.conversations)) ? res.conversations : null;
+        if (!convs) return;
+
+        const sig = this._buildConvListSig(convs);
+        const now = Date.now();
+        const ageExpired = (now - (this._lastConvListRenderAt || 0)) >= 45000;
+        const changed = forceRefresh || sig !== this._lastConvListSig || ageExpired;
+        if (changed) {
+          this._lastConvListSig = sig;
+          this._lastConvListRenderAt = now;
+          this._rawMsgConvs = convs;
+          this.msgConvs = convs.map(this._buildConvView.bind(this));
+          if (this.activeConvId) {
+            for (let i = 0; i < this.msgConvs.length; i++) {
+              if (this.msgConvs[i].conversationId === this.activeConvId) {
+                this.activeConv = this.msgConvs[i];
+                break;
+              }
+            }
+          } else if (this.msgConvs.length > 0 && !this.isPortraitMode && this.mode === 'browse' && this.tab === 'msg') {
+            this.selectConversation(this.msgConvs[0]);
+          }
+          this._resolveMissingImPeers(this.msgConvs);
+          this._refreshConvListReadStatus(this.msgConvs);
+        }
+
+        // In landscape (or if active chat is visible), immediately pull active chat tail if a newer message arrived
+        if (this._isChatViewVisible() && this.activeConv && this.activeConv.lastMessage) {
+          const lm = this.activeConv.lastMessage;
+          const lmId = String(lm.serverMessageId || '');
+          let known = false;
+          if (lmId) {
+            for (let i = this.msgItems.length - 1; i >= 0; i--) {
+              const it = this.msgItems[i];
+              if (it && (it.serverMessageId === lmId || it.key === lmId)) {
+                known = true;
+                break;
+              }
+            }
+          }
+          if (lmId && !known) {
+            this._pollActiveChatMessages(this.activeConv, this._msgSelectGen || 0);
+          }
+        }
+      } catch (e) {
+        /* silent background poll; keep existing UI intact */
+      } finally {
+        this._msgListSyncBusy = false;
+      }
+    },
+
+    async _pollActiveChatMessages(conv, myGen) {
+      if (!conv || !conv.conversationId || !this.loggedIn || this._isBackground || this._imBusy) return;
+      if (this.msgChatLoading || this._chatSyncBusy) return;
+      if (this._msgSelectGen !== myGen) return;
+      this._chatSyncBusy = true;
+      const cid = conv.conversationId;
+      try {
+        const res = await this.client.imGetConversationHistory(cid, {
+          conversationShortId: conv.conversationShortId,
+          conversationType: conv.conversationType || 1,
+          direction: 1,
+          anchorIndex: '0',
+          count: 12
+        });
+        if (this._msgSelectGen !== myGen || !this.activeConv || this.activeConv.conversationId !== cid) return;
+        const rawList = (res && Array.isArray(res.messages)) ? res.messages : [];
+        if (rawList.length === 0) return;
+
+        const selfUid = (this.selfUser && this.selfUser.uid) ? String(this.selfUser.uid) : '';
+        const peerName = (this.activeConv && this.activeConv.titleText) || conv.titleText || '好友';
+        const ordered = rawList.slice().sort(function (a, b) {
+          const ta = Number(a && a.timestampMs) || 0;
+          const tb = Number(b && b.timestampMs) || 0;
+          if (ta !== tb) return ta - tb;
+          return (Number(a && a.indexInConversation) || 0) - (Number(b && b.indexInConversation) || 0);
+        });
+
+        const existingKeys = {};
+        const existingIds = {};
+        const existingIdxs = {};
+        const current = this.msgItems.slice();
+        for (let i = 0; i < current.length; i++) {
+          const it = current[i];
+          if (!it) continue;
+          if (it.key) existingKeys[it.key] = i;
+          if (it.serverMessageId) existingIds[it.serverMessageId] = i;
+          if (it.indexInConversationStr && it.indexInConversationStr !== '0') {
+            existingIdxs[it.indexInConversationStr] = i;
+          }
+        }
+
+        let updatedExisting = false;
+        const appended = [];
+        const missingIds = [];
+        const seenMissing = {};
+        let newestRaw = null;
+        if (!this._imAwemeCache) this._imAwemeCache = {};
+
+        for (let i = 0; i < ordered.length; i++) {
+          const raw = ordered[i];
+          if (!raw) continue;
+          const u = this._lookupImUser(raw.senderUid, raw.senderSecUid);
+          const sName = u ? u.displayName : (conv.isGroup ? '' : peerName);
+          let norm = normalizeImMessage(raw, {
+            index: i,
+            selfUid: selfUid,
+            senderName: sName,
+            peerName: peerName,
+            lookupCache: getCachedImagePath
+          });
+          if (!norm) continue;
+
+          // 1. Already present by key / serverMessageId / indexInConversationStr -> backfill index if needed
+          let hitPos = -1;
+          if (norm.serverMessageId && existingIds[norm.serverMessageId] !== undefined) {
+            hitPos = existingIds[norm.serverMessageId];
+          } else if (existingKeys[norm.key] !== undefined) {
+            hitPos = existingKeys[norm.key];
+          } else if (norm.indexInConversationStr && existingIdxs[norm.indexInConversationStr] !== undefined) {
+            hitPos = existingIdxs[norm.indexInConversationStr];
+          }
+
+          // 2. Match optimistic locally-sent text message awaiting server index
+          if (hitPos < 0 && norm.isMe && norm.kind === 'text') {
+            for (let j = current.length - 1; j >= Math.max(0, current.length - 5); j--) {
+              const cand = current[j];
+              if (cand && cand.isMe && !cand.indexInConversationStr && cand.kind === 'text' &&
+                  cand.bodyText === norm.bodyText && Math.abs((cand.timestampMs || 0) - (norm.timestampMs || 0)) < 45000) {
+                hitPos = j;
+                break;
+              }
+            }
+          }
+
+          if (hitPos >= 0) {
+            const old = current[hitPos];
+            if (old && (!old.indexInConversationStr || !old.serverMessageId) && norm.indexInConversationStr) {
+              current[hitPos] = Object.assign({}, old, {
+                key: norm.key,
+                serverMessageId: norm.serverMessageId || old.serverMessageId,
+                indexInConversation: norm.indexInConversation || old.indexInConversation,
+                indexInConversationStr: norm.indexInConversationStr
+              });
+              existingKeys[norm.key] = hitPos;
+              if (norm.serverMessageId) existingIds[norm.serverMessageId] = hitPos;
+              existingIdxs[norm.indexInConversationStr] = hitPos;
+              updatedExisting = true;
+            }
+            continue;
+          }
+
+          if (norm.kind === 'video' && norm.itemId) {
+            const cached = this._imAwemeCache[norm.itemId];
+            if (cached) {
+              norm = applyImAwemeDetail(norm, cached);
+            } else if (!seenMissing[norm.itemId]) {
+              seenMissing[norm.itemId] = true;
+              missingIds.push(norm.itemId);
+            }
+          }
+          existingKeys[norm.key] = current.length + appended.length;
+          if (norm.serverMessageId) existingIds[norm.serverMessageId] = current.length + appended.length;
+          if (norm.indexInConversationStr) existingIdxs[norm.indexInConversationStr] = current.length + appended.length;
+          appended.push(norm);
+          newestRaw = raw;
+        }
+
+        if (appended.length === 0 && !updatedExisting) return;
+
+        let merged = appended.length > 0 ? current.concat(appended) : current;
+        const cachedReadIdx = (this._imReadIndexMap && this._imReadIndexMap[cid]) || null;
+        if (cachedReadIdx) {
+          merged = applyImReadReceipts(merged, {
+            selfUid: selfUid,
+            isGroup: !!conv.isGroup,
+            readIndexes: cachedReadIdx
+          });
+        }
+        this.msgItems = merged;
+
+        if (appended.length > 0) {
+          const tailMsg = merged[merged.length - 1];
+          const tailIdx = tailMsg && tailMsg.indexInConversationStr ? tailMsg.indexInConversationStr : '';
+          if (tailIdx && tailIdx !== '0') {
+            this._recordLocalRead(cid, tailIdx);
+            this.client.imMarkConversationRead(conv, {
+              readIndex: tailIdx,
+              serverMessageId: tailMsg.serverMessageId
+            }).catch(function () { /* non-fatal */ });
+          }
+
+          // Update conversation list preview & bubble active conv to top
+          if (newestRaw) {
+            const previewText = formatImMessageText(newestRaw.content, newestRaw.messageType, peerName);
+            const tText = newestRaw.timestampMs ? formatTimeAgo(Math.floor(Number(newestRaw.timestampMs) / 1000)) : '刚刚';
+            const fromSelf = !!(selfUid && String(newestRaw.senderUid || '') === selfUid);
+            if (Array.isArray(this._rawMsgConvs)) {
+              for (let i = 0; i < this._rawMsgConvs.length; i++) {
+                if (this._rawMsgConvs[i] && this._rawMsgConvs[i].conversationId === cid) {
+                  this._rawMsgConvs[i] = Object.assign({}, this._rawMsgConvs[i], { lastMessage: newestRaw });
+                  break;
+                }
+              }
+            }
+            let updatedConv = null;
+            const others = [];
+            for (let i = 0; i < this.msgConvs.length; i++) {
+              const c = this.msgConvs[i];
+              if (c && c.conversationId === cid) {
+                updatedConv = Object.assign({}, c, {
+                  lastMessage: newestRaw,
+                  lastText: previewText,
+                  ptLastText: clipText(previewText, 15),
+                  timeText: tText,
+                  lastMsgRead: fromSelf ? false : c.lastMsgRead,
+                  hasUnread: false
+                });
+              } else if (c) {
+                others.push(c);
+              }
+            }
+            if (updatedConv) {
+              this.msgConvs = [updatedConv].concat(others);
+              this.activeConv = updatedConv;
+            }
+          }
+
+          // Auto-scroll to bottom unless user explicitly loaded older pages and is reading top history
+          if (!this._msgViewingOlder) {
+            this.scrollMsgToBottom(myGen, false);
+          }
+
+          if (missingIds.length > 0) {
+            this._hydrateImVideos(missingIds, conv.conversationShortId, myGen, !!this._msgViewingOlder);
+          }
+          this._hydrateImStickers(appended, myGen, !!this._msgViewingOlder);
+        }
+
+        // Refresh read receipt immediately when new message arrived or optimistic message got indexed
+        this._refreshActiveChatReadReceipt(this.activeConv || conv, myGen, true);
+      } catch (e) {
+        /* silent background poll */
+      } finally {
+        this._chatSyncBusy = false;
+      }
+    },
+
+    async _hydrateImStickers(msgList, myGen, skipAutoBottom) {
+      if (!Array.isArray(msgList) || msgList.length === 0) return;
+      const seen = {};
+      const tasks = [];
+      for (let i = 0; i < msgList.length; i++) {
+        const m = msgList[i];
+        if (!m || m.kind !== 'sticker' || !m.stickerNeedsCache || m.stickerSrc || !m.stickerKey) continue;
+        const urls = (Array.isArray(m.stickerUrls) && m.stickerUrls.length > 0)
+          ? m.stickerUrls
+          : (m.stickerUrl ? [m.stickerUrl] : []);
+        if (urls.length === 0 || seen[m.stickerKey]) continue;
+        seen[m.stickerKey] = true;
+        tasks.push({ key: m.stickerKey, urls: urls });
+      }
+      if (tasks.length === 0) return;
+
+      async function cacheFirstOk(urls, key) {
+        const lim = Math.min(urls.length, 3);
+        for (let u = 0; u < lim; u++) {
+          const localSrc = await cacheRemoteImage(urls[u], key);
+          if (localSrc) return localSrc;
+        }
+        return '';
+      }
+
+      const BATCH = 4;
+      let pendingResolved = {};
+      let pendingCount = 0;
+      let totalApplied = 0;
+      let lastFlushAt = Date.now();
+      const applyResolved = (map) => {
+        let changed = false;
+        const next = this.msgItems.map(function (m) {
+          if (!m || m.kind !== 'sticker' || !m.stickerKey || m.stickerSrc) return m;
+          if (map[m.stickerKey]) {
+            changed = true;
+            return Object.assign({}, m, { stickerSrc: map[m.stickerKey], stickerNeedsCache: false });
+          }
+          return m;
+        });
+        if (changed) {
+          this.msgItems = next;
+          totalApplied++;
+        }
+      };
+      for (let i = 0; i < tasks.length; i += BATCH) {
+        if (this._msgSelectGen !== myGen) return;
+        const slice = tasks.slice(i, i + BATCH);
+        const results = await Promise.all(slice.map(function (t) {
+          return cacheFirstOk(t.urls, t.key).then(function (src) {
+            return { key: t.key, src: src || '' };
+          }).catch(function () {
+            return { key: t.key, src: '' };
+          });
+        }));
+        if (this._msgSelectGen !== myGen) return;
+        for (let j = 0; j < results.length; j++) {
+          if (results[j] && results[j].src) {
+            pendingResolved[results[j].key] = results[j].src;
+            pendingCount++;
+          }
+        }
+        const now = Date.now();
+        if (pendingCount > 0 && (now - lastFlushAt >= 500 || i + BATCH >= tasks.length)) {
+          applyResolved(pendingResolved);
+          pendingResolved = {};
+          pendingCount = 0;
+          lastFlushAt = now;
+        }
+      }
+      if (pendingCount > 0 && this._msgSelectGen === myGen) {
+        applyResolved(pendingResolved);
+      }
+      if (totalApplied > 0 && !skipAutoBottom && !this._msgViewingOlder && this._msgSelectGen === myGen) {
+        this.scrollMsgToBottom(myGen, false);
+      }
+    },
+
+    _updateConvReadFlagsBatch(readMap) {
+      if (!readMap || typeof readMap !== 'object') return;
+      const cids = Object.keys(readMap);
+      if (cids.length === 0) return;
+      if (!this._imReadIndexMap) this._imReadIndexMap = {};
+      for (let i = 0; i < cids.length; i++) {
+        this._imReadIndexMap[cids[i]] = readMap[cids[i]];
+      }
+      const selfUid = (this.selfUser && this.selfUser.uid) ? String(this.selfUser.uid) : '';
+      let changed = false;
+      const next = (this.msgConvs || []).map(function (c) {
+        if (!c || !readMap[c.conversationId]) return c;
+        const readFlag = isConvLastMsgRead(c, readMap[c.conversationId], selfUid);
+        if (c.lastMsgRead === readFlag) return c;
+        changed = true;
+        const baseLast = c.lastMessage
+          ? formatImMessageText(c.lastMessage.content, c.lastMessage.messageType, c.titleText)
+          : c.lastText;
+        return Object.assign({}, c, {
+          lastMsgRead: readFlag,
+          ptLastText: clipText(baseLast, readFlag ? 12 : 15)
+        });
+      });
+      if (changed) {
+        this.msgConvs = next;
+        if (this.activeConv && readMap[this.activeConv.conversationId]) {
+          for (let i = 0; i < next.length; i++) {
+            if (next[i].conversationId === this.activeConv.conversationId) {
+              this.activeConv = next[i];
+              break;
+            }
+          }
+        }
+      }
+    },
+
+    _updateConvReadFlag(convId, readIndexes) {
+      if (!convId || !Array.isArray(readIndexes)) return;
+      const map = {};
+      map[convId] = readIndexes;
+      this._updateConvReadFlagsBatch(map);
+    },
+
+    async _refreshActiveChatReadReceipt(conv, myGen, isPoll) {
+      if (!conv || !conv.conversationId || !this.loggedIn || this._imBusy) return;
+      const selfUid = (this.selfUser && this.selfUser.uid) ? String(this.selfUser.uid) : '';
+      if (!selfUid) return;
+      // Find last self-sent message with a valid conversation index
+      let targetMsg = null;
+      for (let i = this.msgItems.length - 1; i >= 0; i--) {
+        const m = this.msgItems[i];
+        if (m && m.isMe && m.kind !== 'system' && m.indexInConversationStr && m.indexInConversationStr !== '0') {
+          targetMsg = m;
+          break;
+        }
+      }
+      if (!targetMsg) return;
+      if (isPoll && (targetMsg.readReceiptText === '已读' || targetMsg.readReceiptText === '全部已读')) {
+        return;
+      }
+      try {
+        const readRes = await this.client.imGetReadIndex(conv);
+        if (this._msgSelectGen !== myGen) return;
+        const indexes = (readRes && Array.isArray(readRes.indexes)) ? readRes.indexes : [];
+        this._updateConvReadFlag(conv.conversationId, indexes);
+
+        // Best-effort privacy switch check (cached per serverMessageId to avoid redundant calls on 5s poll)
+        let switchData = null;
+        if (targetMsg.serverMessageId && /^\d+$/.test(targetMsg.serverMessageId)) {
+          if (!this._imReadSwitchCache) this._imReadSwitchCache = {};
+          if (this._imReadSwitchCache[targetMsg.serverMessageId]) {
+            switchData = this._imReadSwitchCache[targetMsg.serverMessageId];
+          } else if (!isPoll || !this._imReadSwitchCache[targetMsg.serverMessageId]) {
+            try {
+              const sw = await this.client.imCheckMsgReadSwitch([{
+                msg_id: Number(targetMsg.serverMessageId) || targetMsg.serverMessageId,
+                conv_id: conv.conversationId,
+                conv_short_id: Number(conv.conversationShortId) || conv.conversationShortId,
+                create_time: Number(targetMsg.timestampMs) || Date.now(),
+                conv_type: Number(conv.conversationType) || 1
+              }]);
+              if (sw && typeof sw === 'object') {
+                this._imReadSwitchCache[targetMsg.serverMessageId] = sw;
+                switchData = sw;
+              }
+            } catch (e) { /* non-fatal: fall back to read index */ }
+          }
+        }
+        if (this._msgSelectGen !== myGen) return;
+        const nextItems = applyImReadReceipts(this.msgItems, {
+          selfUid: selfUid,
+          isGroup: !!conv.isGroup,
+          readIndexes: indexes,
+          switchData: switchData
+        });
+        if (nextItems !== this.msgItems) {
+          this.msgItems = nextItems;
+        }
+      } catch (e) {
+        if (!isPoll) logWarn('[douyin] im read index err: ' + ((e && e.message) || e));
+      }
+    },
+
+    async _refreshConvListReadStatus(convViews) {
+      const selfUid = (this.selfUser && this.selfUser.uid) ? String(this.selfUser.uid) : '';
+      if (!selfUid || !Array.isArray(convViews)) return;
+      const targets = [];
+      for (let i = 0; i < convViews.length && targets.length < 6; i++) {
+        const c = convViews[i];
+        if (!c || c.isGroup || !c.lastMessage || c.lastMsgRead) continue;
+        if (String(c.lastMessage.senderUid || '') !== selfUid) continue;
+        if (!c.lastMessage.indexInConversationStr || c.lastMessage.indexInConversationStr === '0') continue;
+        targets.push(c);
+      }
+      if (targets.length === 0) return;
+      const readMap = {};
+      const BATCH = 3;
+      for (let i = 0; i < targets.length; i += BATCH) {
+        const slice = targets.slice(i, i + BATCH);
+        const results = await Promise.all(slice.map((c) => {
+          return this.client.imGetReadIndex(c).then(function (r) {
+            return { cid: c.conversationId, indexes: (r && Array.isArray(r.indexes)) ? r.indexes : null };
+          }).catch(function () {
+            return null;
+          });
+        }));
+        for (let j = 0; j < results.length; j++) {
+          if (results[j] && results[j].indexes) {
+            readMap[results[j].cid] = results[j].indexes;
+          }
+        }
+      }
+      this._updateConvReadFlagsBatch(readMap);
     },
 
     _getDomModule() {
@@ -3474,7 +6005,9 @@ export default {
       this._msgScrollY = -9999;
       this._msgAtTop = false;
       const doScroll = function () {
-        if (self._msgSelectGen !== gen || self.mode !== 'browse' || self.tab !== 'msg') return;
+        if (self._msgSelectGen !== gen) return;
+        const inPtChat = self.isPortraitMode && self.ptSubPage === 'chat';
+        if (!inPtChat && (self.mode !== 'browse' || self.tab !== 'msg')) return;
         const tail = self.$refs && self.$refs.msgTail;
         if (tail) {
           self._scrollToEl(tail, { animated: false });
@@ -3574,7 +6107,8 @@ export default {
           index: i,
           selfUid: selfUid,
           senderName: sName,
-          peerName: peerName
+          peerName: peerName,
+          lookupCache: getCachedImagePath
         });
         if (!item) continue;
         if (seenKeys[item.key]) continue;
@@ -3622,6 +6156,8 @@ export default {
         }
         const convs = (res && res.conversations) || [];
         this._rawMsgConvs = convs;
+        this._lastConvListSig = this._buildConvListSig(convs);
+        this._lastConvListRenderAt = Date.now();
         this.msgConvs = convs.map(this._buildConvView.bind(this));
         if (this.activeConvId) {
           for (let i = 0; i < this.msgConvs.length; i++) {
@@ -3630,10 +6166,14 @@ export default {
               break;
             }
           }
-        } else if (this.msgConvs.length > 0) {
+        } else if (this.msgConvs.length > 0 && !this.isPortraitMode) {
           this.selectConversation(this.msgConvs[0]);
         }
         this._resolveMissingImPeers(this.msgConvs);
+        this._refreshConvListReadStatus(this.msgConvs);
+        if (this._isMsgListVisible()) {
+          this._startMsgListPoll();
+        }
       } catch (e) {
         this.msgError = (e && e.message) || '私信加载失败';
       } finally {
@@ -3702,6 +6242,7 @@ export default {
       this.msgNextIndex = '';
       this._msgScrollReady = false;
       this._msgUserScrolled = false;
+      this._msgViewingOlder = false;
       try {
         const res = await this.client.imGetConversationHistory(conv.conversationId, {
           conversationShortId: conv.conversationShortId,
@@ -3720,9 +6261,24 @@ export default {
         this.msgChatLoading = false;
         this.scrollMsgToBottom(myGen, false);
 
+        // Fetch peer read receipt watermark + mark conversation read + start live message/read sync
+        this._refreshActiveChatReadReceipt(conv, myGen, false);
+        this._startChatLivePoll(conv, myGen);
+        if (batch.items.length > 0) {
+          const tailMsg = batch.items[batch.items.length - 1];
+          if (tailMsg && tailMsg.indexInConversationStr && tailMsg.indexInConversationStr !== '0') {
+            this._recordLocalRead(conv.conversationId, tailMsg.indexInConversationStr);
+            this.client.imMarkConversationRead(conv, {
+              readIndex: tailMsg.indexInConversationStr,
+              serverMessageId: tailMsg.serverMessageId
+            }).catch(function () { /* non-fatal */ });
+          }
+        }
+
         if (batch.missingIds.length > 0) {
           this._hydrateImVideos(batch.missingIds, conv.conversationShortId, myGen, false);
         }
+        this._hydrateImStickers(batch.items, myGen, false);
       } catch (e) {
         if (this._msgSelectGen === myGen) {
           this.msgChatLoading = false;
@@ -3743,6 +6299,7 @@ export default {
       const anchor = this.msgNextIndex;
       this.msgLoadingOlder = true;
       this._msgUserScrolled = true;
+      this._msgViewingOlder = true;
       try {
         const res = await this.client.imGetConversationHistory(conv.conversationId, {
           conversationShortId: conv.conversationShortId,
@@ -3785,6 +6342,7 @@ export default {
           if (batch.missingIds.length > 0) {
             this._hydrateImVideos(batch.missingIds, conv.conversationShortId, myGen, true);
           }
+          this._hydrateImStickers(batch.items, myGen, true);
         }
       } catch (e) {
         if (this._msgSelectGen === myGen) {
@@ -3861,7 +6419,7 @@ export default {
         }
       }
       if (!aweme) {
-        this.showToast(msg.mediaBadge === '图文' ? '图文作品暂不支持视频播放' : '该视频暂时无法播放');
+        this.showToast('该作品暂时无法查看');
         return;
       }
       const list = [];
@@ -3879,6 +6437,7 @@ export default {
       }
       this._prevMode = 'browse';
       this._prevTab = 'msg';
+      this.ptSubPage = '';
       this.playFromSub = true;
       this.drawerOpen = false;
       this.playlist = list;
@@ -3923,24 +6482,82 @@ export default {
           text: text
         });
         if (r && r.ok) {
-          const cid = this.activeConv.conversationId;
-          this.msgItems = this.msgItems.concat([{
-            key: 'sent_' + Date.now(),
+          const conv = this.activeConv;
+          const cid = conv.conversationId;
+          const myGen = this._msgSelectGen || 0;
+          const cleared = this.msgItems.map(function (m) {
+            return m.readReceiptText
+              ? Object.assign({}, m, { readReceiptText: '', readReceiptShowAvatar: false, readReceiptUnread: false })
+              : m;
+          });
+          this.msgItems = cleared.concat([{
+            key: r.serverMessageId || ('sent_' + Date.now()),
+            serverMessageId: r.serverMessageId || '',
+            indexInConversation: 0,
+            indexInConversationStr: '',
+            timestampMs: Date.now(),
             kind: 'text',
             isMe: true,
             senderLabel: '我',
             timeText: '刚刚',
-            bodyText: text
+            bodyText: text,
+            readReceiptText: '未读',
+            readReceiptShowAvatar: false,
+            readReceiptUnread: true
           }]);
           this.msgConvs = this.msgConvs.map(function (c) {
             return c.conversationId === cid
-              ? Object.assign({}, c, { lastText: clipText(text, 24), timeText: '刚刚' })
+              ? Object.assign({}, c, { lastText: clipText(text, 24), ptLastText: clipText(text, 15), timeText: '刚刚', lastMsgRead: false })
               : c;
           });
           this.msgDraft = '';
           this._msgUserScrolled = false;
-          this.scrollMsgToBottom(this._msgSelectGen, false);
+          this._msgViewingOlder = false;
+          this.scrollMsgToBottom(myGen, false);
           this.showToast('已发送');
+
+          // Sync real server indexInConversation for the sent message so live read-receipt polling tracks it
+          if (this._msgSentSyncTimer) clearTimeout(this._msgSentSyncTimer);
+          const self = this;
+          this._msgSentSyncTimer = setTimeout(function () {
+            self._msgSentSyncTimer = 0;
+            if (self._msgSelectGen !== myGen || !self.activeConv || self.activeConv.conversationId !== cid) return;
+            self.client.imGetConversationHistory(cid, {
+              conversationShortId: conv.conversationShortId,
+              conversationType: conv.conversationType || 1,
+              direction: 1,
+              anchorIndex: '0',
+              count: 6
+            }).then(function (hist) {
+              if (self._msgSelectGen !== myGen) return;
+              const rawList = (hist && hist.messages) || [];
+              if (rawList.length === 0) return;
+              const byId = {};
+              let latestSelf = null;
+              for (let i = 0; i < rawList.length; i++) {
+                const rm = rawList[i];
+                if (rm && rm.serverMessageId) byId[rm.serverMessageId] = rm;
+                if (rm && self.selfUser && String(rm.senderUid) === String(self.selfUser.uid)) {
+                  if (!latestSelf || (Number(rm.timestampMs) || 0) >= (Number(latestSelf.timestampMs) || 0)) {
+                    latestSelf = rm;
+                  }
+                }
+              }
+              self.msgItems = self.msgItems.map(function (m, idx) {
+                if (!m || !m.isMe) return m;
+                const hit = (m.serverMessageId && byId[m.serverMessageId])
+                  || (idx === self.msgItems.length - 1 && !m.indexInConversationStr ? latestSelf : null);
+                if (!hit || !hit.indexInConversationStr) return m;
+                return Object.assign({}, m, {
+                  key: hit.serverMessageId || m.key,
+                  serverMessageId: hit.serverMessageId || m.serverMessageId,
+                  indexInConversation: hit.indexInConversation || m.indexInConversation,
+                  indexInConversationStr: hit.indexInConversationStr
+                });
+              });
+              self._refreshActiveChatReadReceipt(conv, myGen, false);
+            }).catch(function () { /* non-fatal */ });
+          }, 900);
         } else {
           this.showToast((r && r.errorDesc) || '发送失败');
         }
@@ -3963,7 +6580,7 @@ export default {
       this._actionResumePos = 0;
       if (this.mode === 'play') {
         this._actionResumeItem = (this.curItem && this.curItem.id) ? this.curItem : null;
-        this._actionResumePos = Number(this.play.positionMs) || 0;
+        this._actionResumePos = this.currentPlayPosMs();
         this.stopPlaybackForBrowse();
       }
       this.loginModal = {
@@ -4171,6 +6788,11 @@ export default {
       this._imRelationLoaded = false;
       this._imRelationRes = null;
       this._imAwemeCache = {};
+      this._imReadIndexMap = {};
+      this._imLocalReadIdxMap = {};
+      this._imReadSwitchCache = {};
+      this._lastConvListSig = '';
+      this._lastConvListRenderAt = 0;
       this.shareFriends = [];
       this.shareError = '';
       this.shareQuery = '';
@@ -4229,6 +6851,15 @@ export default {
     clearAccountRuntimeState(opts) {
       const o = opts || {};
       this.stopQrPoll();
+      this._stopChatLivePoll();
+      this._stopMsgListPoll();
+      this.clearPhotoTimer();
+      this.photoIdx = 0;
+      this.photoDir = '';
+      this.photoAnimKey++;
+      this.photoPaused = false;
+      this.bgmPlaying = false;
+      this.cmtDraft = '';
       cancelAllDyHttp();
       this._authorReqGen++;
       this._mineReqGen++;
@@ -4253,6 +6884,7 @@ export default {
       this.relatedItems = [];
       this.space = { secUid: '', uid: '', user: emptyUser(), posts: [], cursor: 0, hasMore: false, loading: false, statusText: '' };
       this.feedRefreshIdx = 1;
+      this.mobileFeedCursor = 0;
       this.followCursor = 0;
       this.followLevel = 1;
       this.followHasMore = true;
@@ -4271,6 +6903,11 @@ export default {
       this._imRelationLoaded = false;
       this._imRelationRes = null;
       this._imAwemeCache = {};
+      this._imReadIndexMap = {};
+      this._imLocalReadIdxMap = {};
+      this._imReadSwitchCache = {};
+      this._lastConvListSig = '';
+      this._lastConvListRenderAt = 0;
       this.shareFriends = [];
       this.shareLoading = false;
       this.shareError = '';
@@ -4294,6 +6931,107 @@ export default {
     },
 
     /* ---------------- SETTINGS ---------------- */
+    async onQuickSwitchOrientation() {
+      if (this._switchingOrientation) return;
+      this._switchingOrientation = true;
+      try {
+        const next = nextUiMode(this.settings.uiMode);
+        const hasItem = !!(this.curItem && this.curItem.id);
+        const targetItem = hasItem ? Object.assign({}, this.curItem) : null;
+
+        // Photo-post (图文): no hardware KMS plane — keep BGM & current photo seamlessly
+        if (targetItem && targetItem.isImages) {
+          this.clearBarTimer();
+          this.clearTapTimer();
+          this.drawerOpen = false;
+          this.drawerClosing = false;
+          this.immersive = false;
+          this.barVisible = false;
+          this.ptSubPage = '';
+          this.settings = Object.assign({}, this.settings, { uiMode: next, uiModeChosen: true });
+          saveVideoSettings(this.settings);
+          this.showToast(next === 'portrait' ? '已切换竖屏' : '已切换横屏', 1600);
+          return;
+        }
+
+        // Video: capture exact playback position before reopening pipeline in the new orientation
+        let resumePos = this.currentPlayPosMs();
+        const durMs = Number(this.play && this.play.durationMs) || Number(targetItem && targetItem.durationMs) || 0;
+        if (targetItem && this.play && this.play.session) {
+          try {
+            const st = await readStatus(this.makeCtx(this.gen));
+            if (st && st.ok && typeof st.positionMs === 'number' && isFinite(st.positionMs) && st.positionMs > 0) {
+              resumePos = st.positionMs;
+            }
+          } catch (e) { /* fallback to last polled positionMs */ }
+        }
+        if (durMs > 0 && resumePos >= durMs - 1500) {
+          resumePos = 0;
+        }
+
+        this.clearBarTimer();
+        this.clearTapTimer();
+        this.drawerOpen = false;
+        this.drawerClosing = false;
+        this.immersive = false;
+        this.barVisible = false;
+        this.ptSubPage = '';
+        this.settings = Object.assign({}, this.settings, { uiMode: next, uiModeChosen: true });
+        await saveVideoSettings(this.settings);
+        this.showToast(next === 'portrait' ? '已切换竖屏' : '已切换横屏', 1600);
+
+        if (targetItem && this.mode === 'play') {
+          await this.playItem(targetItem, resumePos, '', { preserveComments: true });
+        }
+      } finally {
+        this._switchingOrientation = false;
+      }
+    },
+
+    async onToggleUiMode() {
+      const next = nextUiMode(this.settings.uiMode);
+      this.stopPlaybackForBrowse();
+      this.settings = Object.assign({}, this.settings, { uiMode: next, uiModeChosen: true });
+      await saveVideoSettings(this.settings);
+      this.drawerOpen = false;
+      this.drawerClosing = false;
+      this.immersive = false;
+      this.ptSubPage = '';
+      this.playFromSub = false;
+      this.feedItems = [];
+      this.feedPlayIdx = 0;
+      this.feedRefreshIdx = 1;
+      this.mobileFeedCursor = 0;
+      this.playlist = [];
+      this.playlistIdx = 0;
+      this.curItem = emptyItem();
+      this.tab = 'feed';
+      this.mode = 'play';
+      this.play = Object.assign({}, emptyPlay(), { state: 'loading', note: '正在切换界面模式…' });
+      this.showToast(next === 'portrait' ? '已切换为竖屏模式' : '已切换为横屏模式');
+      await this.loadFeed(true);
+      if (this.tab === 'feed' && this.mode === 'play') {
+        if (this.feedItems.length > 0) this.startFeedPlayback(0);
+        else this.play = Object.assign({}, this.play, { state: 'error', note: this.feedError || '加载失败' });
+      }
+    },
+
+    async onTogglePortraitFilter() {
+      const next = nextPortraitFilter(this.settings.portraitFilter);
+      this.settings = Object.assign({}, this.settings, { portraitFilter: next });
+      await saveVideoSettings(this.settings);
+      this.showToast(next === 'all' ? '已显示全部（含横屏）' : '已切换为仅竖屏与图文');
+      if (this.isPortraitMode) {
+        this.feedItems = [];
+        this.feedPlayIdx = 0;
+        this.mobileFeedCursor = 0;
+        await this.loadFeed(true);
+        if (this.tab === 'feed' && this.mode === 'play' && !this.ptSubPage && this.feedItems.length > 0) {
+          this.startFeedPlayback(0);
+        }
+      }
+    },
+
     async onCycleQuality() {
       this.settings = Object.assign({}, this.settings, { quality: nextQuality(this.settings.quality) });
       await saveVideoSettings(this.settings);
@@ -4338,15 +7076,19 @@ export default {
       logWarn('[douyin] onAppHide -> sync teardown');
       this.stopQrPoll();
       this.stopPoll();
+      this.clearPhotoTimer();
       this.clearBarTimer();
       this.clearTapTimer();
       this.clearAnimTimers();
       this._seeking = false;
+      this.photoPaused = true;
+      this.bgmPlaying = false;
       player.stopSync();
       if (this.mode === 'play') {
         this.gen++;
-        this.play = Object.assign({}, this.play, { state: 'paused', session: null });
+        this.play = Object.assign({}, this.play, { state: 'paused', session: null, positionMs: this.currentPlayPosMs() });
       }
+      flushPendingCookies();
       cleanupQrFiles();
       cancelAllDyHttp();
     },
@@ -4356,7 +7098,16 @@ export default {
       this._isBackground = false;
       logWarn('[douyin] onAppShow');
       if (this.mode === 'play' && this.curItem && this.curItem.id && this.play && this.play.state === 'paused' && !this.play.session && !this._openingPlay) {
-        this.playItem(this.curItem, Number(this.play.positionMs) || 0);
+        this.playItem(this.curItem, this.currentPlayPosMs());
+      } else if (this.loggedIn && this.tab === 'msg') {
+        if (this._isChatViewVisible() && this.activeConv) {
+          this._pollActiveChatMessages(this.activeConv, this._msgSelectGen || 0);
+          this._startChatLivePoll(this.activeConv, this._msgSelectGen || 0);
+        }
+        if (this._isMsgListVisible()) {
+          this._pollConversationListSilent(true);
+          this._startMsgListPoll();
+        }
       }
     },
 
@@ -4365,6 +7116,7 @@ export default {
       this._openingPlay = false;
       this.stopQrPoll();
       this.stopPoll();
+      this.clearPhotoTimer();
       this.clearBarTimer();
       this.clearTapTimer();
       this.clearAnimTimers();
@@ -4373,6 +7125,7 @@ export default {
       if (this._shareNoticeTimer) clearTimeout(this._shareNoticeTimer);
       unregisterAppLifecycle();
       input.dispose();
+      flushPendingCookies();
       cleanupQrFiles();
       cancelAllDyHttp();
       closeSession(this.makeCtx(this.gen));

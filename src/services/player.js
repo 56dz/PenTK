@@ -342,9 +342,13 @@ export async function openSession(opts) {
   if (!isSafeUserAgent(o.userAgent)) return fail('PLAYER_BAD_HEADERS', 'User-Agent 参数不合法');
   if (!isSafeReferer(o.referer)) return fail('PLAYER_BAD_HEADERS', 'Referer 参数不合法');
   const rect = o.rect || null;
-  if (!rect || !(rect.width > 0) || !(rect.height > 0)) return fail('PLAYER_BAD_RECT', '视频矩形未计算');
+  const audioOnly = o.video === false;
+  if (!audioOnly && (!rect || !(rect.width > 0) || !(rect.height > 0))) {
+    return fail('PLAYER_BAD_RECT', '视频矩形未计算');
+  }
+  const normalizedOpts = audioOnly ? Object.assign({}, o, { rect: { x: 0, y: 0, width: 0, height: 0 } }) : o;
   // v1(player.c) 只按 argv[0..14] 取参，多出来的参数会被忽略，不影响回退路径。
-  const res = call('open', buildOpenSessionArgs(o));
+  const res = call('open', buildOpenSessionArgs(normalizedOpts));
   if (res && res.ok === false && !res.code) res.code = 'PLAYER_OPEN_FAILED';
   return res;
 }
@@ -521,6 +525,13 @@ export async function kmsProbe() {
 export async function setSound(on) {
   await getPlayerModule();
   return callOptional('setSound', [on === false ? 0 : 1]);
+}
+
+export async function setVolume(pct) {
+  await getPlayerModule();
+  const n = Math.round(Number(pct));
+  const clamped = !isFinite(n) ? 100 : (n < 0 ? 0 : (n > 100 ? 100 : n));
+  return callOptional('setVolume', [clamped]);
 }
 
 export function warnUnsupportedOnce(what) {

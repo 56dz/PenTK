@@ -1,10 +1,11 @@
 // Pre-computed UI normalizers for Douyin API payloads (avoids per-frame template expressions on 4xA35).
 import { extractVideoPlayUrls } from './client.js';
+import { compareDecStr } from './protobuf.js';
 
 export function stripEmoji(text) {
   return String(text == null ? '' : text)
     .replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, '')
-    .replace(/[\u2600-\u27BF\uFE0F\u200D]/g, '');
+    .replace(/[\u0300-\u036F\u0F00-\u0FFF\u200B-\u200F\u202A-\u202E\u2060-\u206F\u2190-\u25FF\u2600-\u27BF\u2B00-\u2BFF\u2E00-\u2E7F\u3200-\u33FF\uA980-\uA9DF\uFE00-\uFE0F\uFFF0-\uFFFF]/g, '');
 }
 
 export function clipText(text, maxLen) {
@@ -82,38 +83,131 @@ function pickCoverUrl(v) {
 
 export function normalizeAweme(a) {
   if (!a || !a.aweme_id) return null;
+  if (a.is_ads || a.ad_aweme_source) return null;
+  if (a.cell_room || Number(a.aweme_type) === 101) return null;
   const v = a.video || {};
   const author = a.author || {};
   const stats = a.statistics || {};
-  const playUrls = extractVideoPlayUrls(a);
-  if (playUrls.length === 0) return null;
-  const w = Number(v.width) || (playUrls[0] && playUrls[0].width) || 720;
-  const h = Number(v.height) || (playUrls[0] && playUrls[0].height) || 1280;
-  const durMs = Number(v.duration) || 0;
+  const isImages = Number(a.aweme_type) === 68 || (Array.isArray(a.images) && a.images.length > 0 && (!a.video || !a.video.duration));
   const desc = String(a.desc || '').replace(/\s+/g, ' ').trim();
   const digg = Number(stats.digg_count) || 0;
   const cmt = Number(stats.comment_count) || 0;
   const col = Number(stats.collect_count) || 0;
   const share = Number(stats.share_count) || 0;
   const nick = String(author.nickname || '抖音用户');
-  const coverUrl = pickCoverUrl(v);
-  const coverObj = (v && (v.cover || v.origin_cover || v.cover_original_scale)) || null;
-  const coverUri = String((coverObj && coverObj.uri) || '');
-  const coverUrlList = (coverObj && Array.isArray(coverObj.url_list) && coverObj.url_list.length > 0)
-    ? coverObj.url_list.slice(0, 3).map(function (u) { return String(u || '').replace(/^http:\/\//i, 'https://'); }).filter(Boolean)
-    : (coverUrl ? [coverUrl] : []);
   const avatarObj = (author && (author.avatar_thumb || author.avatar_medium)) || null;
   const avatarUrl = firstUrl(author.avatar_thumb) || firstUrl(author.avatar_medium);
   const avatarUri = String((avatarObj && avatarObj.uri) || '');
   const avatarUrlList = (avatarObj && Array.isArray(avatarObj.url_list) && avatarObj.url_list.length > 0)
     ? avatarObj.url_list.slice(0, 3).map(function (u) { return String(u || '').replace(/^http:\/\//i, 'https://'); }).filter(Boolean)
     : (avatarUrl ? [avatarUrl] : []);
+
+  if (isImages) {
+    const rawImages = Array.isArray(a.images) ? a.images : [];
+    const images = [];
+    let firstImgObj = null;
+    for (let i = 0; i < rawImages.length; i++) {
+      const img = rawImages[i];
+      if (!img) continue;
+      const primary = firstUrl(img);
+      const dl = Array.isArray(img.download_url_list) ? firstUrl({ url_list: img.download_url_list }) : '';
+      const url = (primary && isFalconImageUrl(primary))
+        ? primary
+        : ((dl && isFalconImageUrl(dl)) ? dl : (primary || dl));
+      if (!url) continue;
+      const rawList = (Array.isArray(img.url_list) && img.url_list.length > 0)
+        ? img.url_list
+        : (Array.isArray(img.download_url_list) ? img.download_url_list : []);
+      const urlList = rawList.length > 0
+        ? rawList.map(function (u) { return String(u || '').replace(/^http:\/\//i, 'https://'); }).filter(Boolean)
+        : [url];
+      if (!firstImgObj) firstImgObj = img;
+      images.push({
+        url: url,
+        width: Number(img.width) || 990,
+        height: Number(img.height) || 1920,
+        urlList: urlList
+      });
+    }
+    if (images.length === 0) return null;
+    const rawBgm = firstUrl(a.music && a.music.play_url) || firstUrl(v && v.play_addr);
+    const bgmUrl = /^https?:\/\//i.test(rawBgm) ? rawBgm : '';
+    const bgmTitle = clipText((a.music && a.music.title) || '', 18);
+    const bgmDurationMs = (Number(a.music && a.music.duration) || 30) * 1000;
+    const imgTitle = desc || '无标题图文';
+    Object.freeze(images);
+    Object.freeze(avatarUrlList);
+    const frozenCoverList = Object.freeze(images[0].urlList.slice(0, 3));
+    return {
+      kind: 'images',
+      isImages: true,
+      images: images,
+      imageCount: images.length,
+      bgmUrl: bgmUrl,
+      bgmTitle: bgmTitle,
+      id: String(a.aweme_id),
+      awemeType: Number(a.aweme_type) || 0,
+      desc: imgTitle,
+      sTitle: clipText(imgTitle, 22),
+      ptTitle: clipText(imgTitle, 16),
+      lTitle: clipText(imgTitle, 48),
+      authorName: nick,
+      sAuthor: clipText('@' + nick, 11),
+      authorUid: String(author.uid || ''),
+      authorSecUid: String(author.sec_uid || ''),
+      authorAvatar: avatarUrl,
+      authorAvatarUri: avatarUri,
+      authorAvatarUrlList: avatarUrlList,
+      cover: images[0].url,
+      coverUri: String((firstImgObj && firstImgObj.uri) || ''),
+      coverUrlList: frozenCoverList,
+      width: images[0].width,
+      height: images[0].height,
+      isPortrait: images[0].height >= images[0].width,
+      durationMs: bgmDurationMs,
+      durationText: formatDuration(bgmDurationMs),
+      diggCount: digg,
+      diggText: formatCount(digg),
+      commentCount: cmt,
+      commentText: formatCount(cmt),
+      collectCount: col,
+      collectText: formatCount(col),
+      shareCount: share,
+      shareText: share > 0 ? formatCount(share) : '分享',
+      liked: Number(a.user_digged) === 1,
+      collected: Number(a.collect_stat) === 1,
+      followed: Number(author.follow_status) > 0,
+      createTimeText: formatTimeAgo(a.create_time),
+      playUrls: Object.freeze([])
+    };
+  }
+
+  const playUrls = extractVideoPlayUrls(a);
+  if (playUrls.length === 0) return null;
+  const w = Number(v.width) || (playUrls[0] && playUrls[0].width) || 720;
+  const h = Number(v.height) || (playUrls[0] && playUrls[0].height) || 1280;
+  const durMs = Number(v.duration) || 0;
+  const coverUrl = pickCoverUrl(v);
+  const coverObj = (v && (v.cover || v.origin_cover || v.cover_original_scale)) || null;
+  const coverUri = String((coverObj && coverObj.uri) || '');
+  const coverUrlList = (coverObj && Array.isArray(coverObj.url_list) && coverObj.url_list.length > 0)
+    ? coverObj.url_list.slice(0, 3).map(function (u) { return String(u || '').replace(/^http:\/\//i, 'https://'); }).filter(Boolean)
+    : (coverUrl ? [coverUrl] : []);
+  Object.freeze(playUrls);
+  Object.freeze(avatarUrlList);
+  Object.freeze(coverUrlList);
   return {
     kind: 'video',
+    isImages: false,
+    images: Object.freeze([]),
+    imageCount: 0,
+    bgmUrl: '',
+    bgmTitle: '',
     id: String(a.aweme_id),
     awemeType: Number(a.aweme_type) || 0,
     desc: desc || '无标题视频',
     sTitle: clipText(desc || '无标题视频', 22),
+    ptTitle: clipText(desc || '无标题视频', 16),
     lTitle: clipText(desc || '无标题视频', 48),
     authorName: nick,
     sAuthor: clipText('@' + nick, 11),
@@ -165,21 +259,267 @@ export function normalizeFollowFeedItems(res) {
   return out;
 }
 
-export function normalizeComment(c) {
+function firstHttpsRawUrl(obj) {
+  if (!obj) return '';
+  if (typeof obj === 'string') {
+    const s = obj.trim().replace(/^http:\/\//i, 'https://');
+    return /^https:\/\//i.test(s) ? s : '';
+  }
+  if (Array.isArray(obj.url_list) && obj.url_list.length > 0) {
+    let fallback = '';
+    for (let i = 0; i < obj.url_list.length; i++) {
+      const raw = String(obj.url_list[i] || '').trim();
+      if (!raw) continue;
+      if (/^https:\/\//i.test(raw)) return raw;
+      if (!fallback && /^http:\/\//i.test(raw)) fallback = raw.replace(/^http:\/\//i, 'https://');
+    }
+    return fallback;
+  }
+  return '';
+}
+
+function makeEmojiSafeKey(originUri, index, usedKeys) {
+  let raw = String(originUri || '').trim();
+  if (raw) {
+    raw = raw.split('?')[0].split('#')[0];
+    const parts = raw.split('/');
+    raw = parts[parts.length - 1] || '';
+    raw = raw.replace(/\.[^.]+$/, '');
+    raw = raw.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
+  }
+  let stem = raw ? raw.slice(0, 36) : ('e' + index);
+  let key = 'emo_' + stem;
+  if (usedKeys[key]) {
+    const suffix = '_' + index;
+    key = 'emo_' + stem.slice(0, Math.max(1, 36 - suffix.length)) + suffix;
+  }
+  usedKeys[key] = true;
+  return key;
+}
+
+export function buildEmojiMap(res) {
+  const map = {};
+  if (!res || typeof res !== 'object') return map;
+  const list = Array.isArray(res.emoji_list)
+    ? res.emoji_list
+    : ((res.data && Array.isArray(res.data.emoji_list)) ? res.data.emoji_list : []);
+  const usedKeys = {};
+  for (let i = 0; i < list.length; i++) {
+    const it = list[i];
+    if (!it || typeof it !== 'object') continue;
+    const name = String(it.display_name || '').trim();
+    if (!name) continue;
+    const url = firstHttpsRawUrl(it.emoji_url);
+    if (!url) continue;
+    const key = makeEmojiSafeKey(it.origin_uri, i, usedKeys);
+    map[name] = {
+      name: name,
+      key: key,
+      url: url
+    };
+  }
+  return map;
+}
+
+function splitTextForEmojiWrap(text, maxLen) {
+  const limit = maxLen || 6;
+  const s = String(text || '');
+  if (!s) return [];
+  const atoms = s.match(/[A-Za-z0-9_]+|[\s\S]/g) || [];
+  const out = [];
+  let buf = '';
+  for (let i = 0; i < atoms.length; i++) {
+    const a = atoms[i];
+    if (buf.length + a.length <= limit) {
+      buf += a;
+    } else {
+      if (buf) {
+        out.push(buf);
+        buf = '';
+      }
+      if (a.length > 16) {
+        for (let j = 0; j < a.length; j += 12) {
+          out.push(a.slice(j, j + 12));
+        }
+      } else {
+        buf = a;
+      }
+    }
+  }
+  if (buf) out.push(buf);
+  return out;
+}
+
+export function parseCommentTokens(rawText, emojiMap, lookupCacheFn) {
+  const cleaned = stripEmoji(rawText).replace(/\s+/g, ' ').trim();
+  if (!cleaned) {
+    return { text: '', hasEmoji: false, tokens: [] };
+  }
+  const hasMap = !!(emojiMap && typeof emojiMap === 'object');
+  const cacheFn = typeof lookupCacheFn === 'function' ? lookupCacheFn : null;
+  if (!hasMap) {
+    return {
+      text: cleaned,
+      hasEmoji: false,
+      tokens: [{ tid: 't0', type: 'text', text: cleaned }]
+    };
+  }
+
+  const re = /\[[^\[\]\s]{1,12}\]/g;
+  const rawParts = [];
+  let lastIndex = 0;
+  let hasEmoji = false;
+  let match;
+
+  function pushText(seg) {
+    if (!seg) return;
+    const prev = rawParts.length > 0 ? rawParts[rawParts.length - 1] : null;
+    if (prev && prev.type === 'text') prev.text += seg;
+    else rawParts.push({ type: 'text', text: seg });
+  }
+
+  while ((match = re.exec(cleaned)) !== null) {
+    const tok = match[0];
+    const entry = Object.prototype.hasOwnProperty.call(emojiMap, tok) ? emojiMap[tok] : null;
+    if (entry && entry.key && entry.url) {
+      if (match.index > lastIndex) pushText(cleaned.slice(lastIndex, match.index));
+      hasEmoji = true;
+      rawParts.push({
+        type: 'emoji',
+        name: tok,
+        key: entry.key,
+        url: entry.url,
+        src: (cacheFn && cacheFn(entry.key)) || (isFalconImageUrl(entry.url) ? entry.url : '')
+      });
+      lastIndex = match.index + tok.length;
+    }
+  }
+  if (lastIndex < cleaned.length) {
+    pushText(cleaned.slice(lastIndex));
+  }
+
+  if (!hasEmoji) {
+    return {
+      text: cleaned,
+      hasEmoji: false,
+      tokens: [{ tid: 't0', type: 'text', text: cleaned }]
+    };
+  }
+
+  const tokens = [];
+  for (let i = 0; i < rawParts.length; i++) {
+    const p = rawParts[i];
+    if (p.type === 'emoji') {
+      tokens.push({
+        tid: 't' + tokens.length,
+        type: 'emoji',
+        name: p.name,
+        key: p.key,
+        url: p.url,
+        src: p.src
+      });
+    } else {
+      const chunks = splitTextForEmojiWrap(p.text, 6);
+      for (let j = 0; j < chunks.length; j++) {
+        tokens.push({
+          tid: 't' + tokens.length,
+          type: 'text',
+          text: chunks[j]
+        });
+      }
+    }
+  }
+  return {
+    text: cleaned,
+    hasEmoji: true,
+    tokens: tokens
+  };
+}
+
+export function normalizeComment(c, opts) {
   if (!c || !c.cid) return null;
+  const o = opts || {};
+  const emojiMap = o.emojiMap || null;
+  const lookupCache = typeof o.lookupCache === 'function' ? o.lookupCache : null;
   const u = c.user || {};
   const nick = String(u.nickname || '用户');
   const replyTotal = Number(c.reply_comment_total) || 0;
   const digg = Number(c.digg_count) || 0;
   const loc = String(c.ip_label || '');
   const t = formatTimeAgo(c.create_time);
+
+  // Comment sticker (表情包)
+  let rawStickerUrl = '';
+  let stickerKey = '';
+  let stickerSrc = '';
+  let stickerNeedsCache = false;
+  if (c.sticker && typeof c.sticker === 'object') {
+    rawStickerUrl = firstUrl(c.sticker.static_url) || firstUrl(c.sticker.animate_url);
+    if (rawStickerUrl) {
+      const sid = String(c.sticker.id_str || c.sticker.id || c.cid || '')
+        .replace(/[^a-zA-Z0-9_-]/g, '')
+        .slice(0, 36);
+      stickerKey = 'stk_' + (sid || '0');
+      const falconOk = isFalconImageUrl(rawStickerUrl);
+      stickerSrc = (lookupCache && stickerKey ? lookupCache(stickerKey) : '') || (falconOk ? rawStickerUrl : '');
+      stickerNeedsCache = !falconOk;
+    }
+  }
+
+  // Comment photo attachments (评论配图), up to 3
+  const images = [];
+  if (Array.isArray(c.image_list) && c.image_list.length > 0) {
+    for (let i = 0; i < c.image_list.length && images.length < 3; i++) {
+      const img = c.image_list[i];
+      if (!img || typeof img !== 'object') continue;
+      const cands = [img.medium_url, img.origin_url, img.thumb_url, img.crop_url];
+      let imgUrl = '';
+      let fallbackUrl = '';
+      for (let j = 0; j < cands.length; j++) {
+        const candUrl = firstUrl(cands[j]);
+        if (candUrl && !fallbackUrl) fallbackUrl = candUrl;
+        if (candUrl && isFalconImageUrl(candUrl)) {
+          imgUrl = candUrl;
+          break;
+        }
+      }
+      if (!imgUrl) imgUrl = fallbackUrl;
+      if (!imgUrl) continue;
+      const idx = images.length;
+      const imgKey = 'cimg_' + String(c.cid) + '_' + idx;
+      const falconImgOk = isFalconImageUrl(imgUrl);
+      images.push({
+        id: 'img_' + idx,
+        url: imgUrl,
+        key: imgKey,
+        src: falconImgOk ? imgUrl : ((lookupCache && lookupCache(imgKey)) || ''),
+        needsCache: !falconImgOk
+      });
+    }
+  }
+
+  const parsed = parseCommentTokens(c.text, emojiMap, lookupCache);
+  const hasMedia = !!(rawStickerUrl || images.length > 0);
+  const finalText = parsed.text ? parsed.text : (hasMedia ? '' : '[评论内容]');
+  const finalTokens = parsed.text
+    ? parsed.tokens
+    : (hasMedia ? [] : [{ tid: 't0', type: 'text', text: '[评论内容]' }]);
+
   return {
     cid: String(c.cid),
-    text: stripEmoji(c.text).replace(/\s+/g, ' ').trim() || '[评论内容]',
+    text: finalText,
+    hasEmoji: parsed.hasEmoji,
+    tokens: finalTokens,
+    stickerUrl: rawStickerUrl,
+    stickerKey: stickerKey,
+    stickerSrc: stickerSrc,
+    stickerNeedsCache: stickerNeedsCache,
+    images: images,
     nick: clipText(nick, 10),
     avatar: firstUrl(u.avatar_thumb),
     secUid: String(u.sec_uid || ''),
     uid: String(u.uid || ''),
+    diggCount: digg,
     diggText: formatCount(digg),
     metaText: [t, loc].filter(Boolean).join(' · '),
     replyTotal: replyTotal,
@@ -213,13 +553,18 @@ export function normalizeUser(u) {
 
 export function pickVideoGear(playUrls, preferQuality) {
   if (!Array.isArray(playUrls) || playUrls.length === 0) return null;
+  const h264Pool = [];
+  for (let i = 0; i < playUrls.length; i++) {
+    if (playUrls[i] && !playUrls[i].isH265) h264Pool.push(playUrls[i]);
+  }
+  const pool = h264Pool.length > 0 ? h264Pool : playUrls;
   const want = String(preferQuality || '720p');
   const targetMin = want === '1080p' ? 1080 : want === '540p' ? 540 : 720;
   // Compare shorter side (e.g. 720x1280 has short side 720)
-  let best = playUrls[0];
+  let best = pool[0];
   let bestDiff = 999999;
-  for (let i = 0; i < playUrls.length; i++) {
-    const p = playUrls[i];
+  for (let i = 0; i < pool.length; i++) {
+    const p = pool[i];
     const shortSide = Math.min(Number(p.width) || 0, Number(p.height) || 0) || Number(p.width) || 0;
     const diff = Math.abs(shortSide - targetMin);
     if (diff < bestDiff) {
@@ -325,18 +670,61 @@ function pickImVideoCover(c) {
   return '';
 }
 
-function pickImStickerUrl(c) {
-  if (!c || typeof c !== 'object') return '';
-  const candidates = [c.url, c.static_url, c.animate_url];
-  for (let i = 0; i < candidates.length; i++) {
-    const u = firstUrl(candidates[i]);
-    if (u && isFalconImageUrl(u)) return u;
+function collectImStickerUrls(c) {
+  if (!c || typeof c !== 'object') return [];
+  const sources = [c.static_url, c.url, c.thumb_url, c.animate_url, c.origin_url, c.image_url, c.pic_url];
+  const direct = [];
+  const other = [];
+  const seen = {};
+
+  function pushUrl(raw) {
+    const s = String(raw || '').trim().replace(/^http:\/\//i, 'https://');
+    if (!/^https:\/\//i.test(s) || seen[s]) return;
+    seen[s] = true;
+    if (/\.(?:jpe?g|png)(?:[?#]|$)/i.test(s)) direct.push(s);
+    else other.push(s);
   }
-  for (let i = 0; i < candidates.length; i++) {
-    const u = firstUrl(candidates[i]);
-    if (u && !isUnsupportedImageUrl(u)) return u;
+
+  for (let i = 0; i < sources.length; i++) {
+    const src = sources[i];
+    if (!src) continue;
+    if (typeof src === 'string') {
+      pushUrl(src);
+    } else if (Array.isArray(src.url_list)) {
+      for (let j = 0; j < src.url_list.length; j++) {
+        pushUrl(src.url_list[j]);
+      }
+    }
   }
-  return '';
+  return direct.concat(other);
+}
+
+function makeImStickerKey(c, msg) {
+  const candidates = [
+    c && c.sticker_id,
+    c && c.id,
+    c && c.image_id,
+    c && c.static_url && c.static_url.uri,
+    c && c.url && c.url.uri,
+    c && c.animate_url && c.animate_url.uri,
+    msg && msg.serverMessageId
+  ];
+  let raw = '';
+  for (let i = 0; i < candidates.length; i++) {
+    const v = String(candidates[i] || '').trim();
+    if (v && v !== '0') {
+      raw = v;
+      break;
+    }
+  }
+  if (raw) {
+    raw = raw.split('?')[0].split('#')[0];
+    const parts = raw.split('/');
+    raw = parts[parts.length - 1] || raw;
+    raw = raw.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
+  }
+  const stem = raw ? raw.slice(-36) : ('m_' + String((msg && msg.timestampMs) || 0));
+  return 'imstk_' + (stem || '0');
 }
 
 function isImVideoMessage(msgType, c) {
@@ -378,7 +766,11 @@ export function formatImMessageText(content, messageType, peerName) {
       content.comment || content.content_title || content.aweme_title || content.description || content.push_detail || '',
       24
     );
-    return title ? (tag + ' ' + title) : tag;
+    if (!title) return tag;
+    if (title.indexOf('[分享') === 0 || title.indexOf('[视频]') === 0 || title.indexOf('[图文]') === 0 || title.indexOf('[评论]') === 0) {
+      return title;
+    }
+    return tag + ' ' + title;
   }
   if (mt === 17) {
     const sec = Math.max(1, Math.round((Number(content.duration) || 0) / 1000));
@@ -410,12 +802,19 @@ export function normalizeImMessage(m, opts) {
   const senderLabel = isMe ? '我' : (o.senderName || (msg.senderUid ? '好友 ' + String(msg.senderUid).slice(-4) : '好友'));
   const base = {
     key: msg.serverMessageId || ('m_' + (o.index || 0) + '_' + (msg.timestampMs || 0)),
+    serverMessageId: String(msg.serverMessageId || ''),
+    indexInConversation: Number(msg.indexInConversation) || 0,
+    indexInConversationStr: String(msg.indexInConversationStr || msg.indexInConversation || ''),
+    timestampMs: Number(msg.timestampMs) || 0,
     messageType: mt,
     isMe: isMe,
     senderUid: String(msg.senderUid || ''),
     senderSecUid: String(msg.senderSecUid || ''),
     senderLabel: senderLabel,
-    timeText: msg.timestampMs ? formatTimeAgo(Math.floor(Number(msg.timestampMs) / 1000)) : ''
+    timeText: msg.timestampMs ? formatTimeAgo(Math.floor(Number(msg.timestampMs) / 1000)) : '',
+    readReceiptText: '',
+    readReceiptShowAvatar: false,
+    readReceiptUnread: false
   };
 
   // System notices & greetings
@@ -432,13 +831,24 @@ export function normalizeImMessage(m, opts) {
 
   // Stickers / Emojis (messageType === 5)
   if (isImStickerMessage(mt, c)) {
-    const stickerUrl = pickImStickerUrl(c);
+    const stickerUrls = collectImStickerUrls(c);
+    const stickerUrl = stickerUrls[0] || '';
+    const stickerKey = stickerUrl ? makeImStickerKey(c, msg) : '';
+    const lookupCache = typeof o.lookupCache === 'function' ? o.lookupCache : null;
+    const cachedSrc = (lookupCache && stickerKey) ? lookupCache(stickerKey) : '';
+    const directOk = /\.(?:jpe?g|png)(?:[?#]|$)/i.test(stickerUrl);
+    const stickerSrc = cachedSrc || (directOk ? stickerUrl : '');
+    const stickerNeedsCache = !!(stickerUrl && !cachedSrc && !directOk);
     const stickerName = clipText(c.display_name || '', 14);
     const nw = Number(c.width) || 100;
     const nh = Number(c.height) || 100;
     return Object.assign(base, {
       kind: 'sticker',
       stickerUrl: stickerUrl,
+      stickerUrls: stickerUrls,
+      stickerKey: stickerKey,
+      stickerSrc: stickerSrc,
+      stickerNeedsCache: stickerNeedsCache,
       stickerName: stickerName || '表情包',
       stickerCompact: Number(c.aweType) === 507 || (nw <= 120 && nh <= 120),
       bodyText: stickerName ? '[表情] ' + stickerName : '[表情包]'
@@ -487,6 +897,217 @@ export function normalizeImMessage(m, opts) {
   });
 }
 
+export function parseImStreak(conv, nowSec) {
+  const c = conv || {};
+  const setExt = (c.settingInfo && c.settingInfo.ext) || {};
+  if (String(setExt['a:consecutive_conv_switch_off'] || '') === '1') return null;
+  const coreExt = (c.coreInfo && c.coreInfo.ext) || {};
+  const raw = coreExt['a:consecutive_chat_data'];
+  if (!raw || typeof raw !== 'string') return null;
+  let parsed = null;
+  try { parsed = JSON.parse(raw); } catch (e) { return null; }
+  const infos = (parsed && Array.isArray(parsed.flame_infos)) ? parsed.flame_infos : [];
+  if (infos.length === 0) return null;
+
+  const now = (typeof nowSec === 'number' && isFinite(nowSec) && nowSec > 0)
+    ? nowSec
+    : Math.floor(Date.now() / 1000);
+  let active = null;
+  for (let i = 0; i < infos.length; i++) {
+    const it = infos[i];
+    if (!it || typeof it !== 'object') continue;
+    const st = Number(it.start) || 0;
+    const ed = Number(it.end) || 0;
+    if (now >= st && (ed === 0 || now <= ed)) {
+      active = it;
+      break;
+    }
+  }
+  if (!active) return null;
+
+  const state = Number(active.state) || 0;
+  // 4 = LIGHT_DOWN (hidden/extinguished)
+  if (state === 4) return null;
+  const days = Number(active.days) || 0;
+  const customText = stripEmoji(active.text || active.simplify_text || '').trim();
+  let label = '';
+  if (customText) {
+    label = clipText(customText, 6);
+  } else if ((state === 1 || state === 2) && days > 0) {
+    label = String(days);
+  } else if (state === 3) {
+    label = '重燃中';
+  }
+  if (!label) return null;
+
+  const rawLevel = String(active.level || '').trim();
+  let iconKey = 'normal';
+  if (state === 2 || rawLevel === 'gray' || rawLevel === 'to_recover') {
+    iconKey = 'gray';
+  } else if (rawLevel === 'purple' || rawLevel === 'closeFriend') {
+    iconKey = 'purple';
+  } else if (rawLevel === 'blue') {
+    iconKey = 'blue';
+  } else if (rawLevel === 'green' || rawLevel === 'new_friend') {
+    iconKey = 'green';
+  } else if (state === 3 && (!rawLevel || rawLevel === 'noValue')) {
+    iconKey = 'gray';
+  } else {
+    iconKey = 'normal';
+  }
+  return {
+    days: days,
+    state: state,
+    level: rawLevel || iconKey,
+    iconKey: iconKey,
+    text: label,
+    colorCls: 'dy-spark-' + iconKey
+  };
+}
+
+function isReadAllowedForUser(uid, switchEntry) {
+  if (!switchEntry || typeof switchEntry !== 'object') return true;
+  if (Array.isArray(switchEntry.off) && switchEntry.off.length > 0) {
+    for (let i = 0; i < switchEntry.off.length; i++) {
+      if (String(switchEntry.off[i]) === uid) return false;
+    }
+  }
+  if (Array.isArray(switchEntry.on) && switchEntry.on.length > 0) {
+    for (let i = 0; i < switchEntry.on.length; i++) {
+      if (String(switchEntry.on[i]) === uid) return true;
+    }
+    return false;
+  }
+  return true;
+}
+
+export function isConvUnread(conv, selfUid, localReadIdx) {
+  if (!conv || !conv.lastMessage) return false;
+  const lm = conv.lastMessage;
+  const me = String(selfUid || '');
+  if (me && lm.senderUid && String(lm.senderUid) === me) return false;
+  const msgIdx = String(lm.indexInConversationStr || lm.indexInConversation || '');
+  if (!msgIdx || msgIdx === '0') return false;
+  const serverReadIdx = String((conv.settingInfo && conv.settingInfo.readIndex) || '');
+  const localIdx = String(localReadIdx || '');
+  let bestRead = '';
+  if (serverReadIdx && serverReadIdx !== '0') bestRead = serverReadIdx;
+  if (localIdx && localIdx !== '0' && (!bestRead || compareDecStr(localIdx, bestRead) > 0)) {
+    bestRead = localIdx;
+  }
+  if (!bestRead) return false;
+  return compareDecStr(msgIdx, bestRead) > 0;
+}
+
+export function isConvLastMsgRead(conv, readIndexes, selfUid) {
+  if (!conv || conv.isGroup || !conv.lastMessage || !selfUid) return false;
+  const lm = conv.lastMessage;
+  if (String(lm.senderUid || '') !== String(selfUid)) return false;
+  const msgIdx = String(lm.indexInConversationStr || lm.indexInConversation || '');
+  if (!msgIdx || msgIdx === '0') return false;
+  const list = Array.isArray(readIndexes) ? readIndexes : [];
+  for (let i = 0; i < list.length; i++) {
+    const p = list[i];
+    if (!p || !p.userId || String(p.userId) === String(selfUid)) continue;
+    if (p.index && compareDecStr(p.index, msgIdx) >= 0) return true;
+  }
+  return false;
+}
+
+export function applyImReadReceipts(msgItems, opts) {
+  const list = Array.isArray(msgItems) ? msgItems : [];
+  const o = opts || {};
+  const selfUid = String(o.selfUid || '');
+  const isGroup = !!o.isGroup;
+  const readIndexes = Array.isArray(o.readIndexes) ? o.readIndexes : null;
+  const switchData = o.switchData || null;
+  const switchDisabled = !!(switchData && Number(switchData.current_user_switch) === -1);
+
+  let targetIdx = -1;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const m = list[i];
+    if (!m || !m.isMe || m.kind === 'system') continue;
+    if (m.indexInConversationStr && m.indexInConversationStr !== '0') {
+      targetIdx = i;
+      break;
+    }
+  }
+
+  let receiptText = '';
+  let showAvatar = false;
+  let isUnread = false;
+
+  if (targetIdx >= 0 && readIndexes !== null && !switchDisabled) {
+    const targetMsg = list[targetIdx];
+    const msgIdxStr = String(targetMsg.indexInConversationStr || '');
+    let switchEntry = null;
+    if (switchData && Array.isArray(switchData.msg_ids_resp) && targetMsg.serverMessageId) {
+      for (let i = 0; i < switchData.msg_ids_resp.length; i++) {
+        const se = switchData.msg_ids_resp[i];
+        if (se && String(se.msg_id) === String(targetMsg.serverMessageId)) {
+          switchEntry = se;
+          break;
+        }
+      }
+    }
+
+    const expected = [];
+    const finished = [];
+    for (let i = 0; i < readIndexes.length; i++) {
+      const p = readIndexes[i];
+      if (!p || !p.userId || String(p.userId) === selfUid) continue;
+      if (!isReadAllowedForUser(String(p.userId), switchEntry)) continue;
+      if (isGroup && p.indexMin && p.indexMin !== '0' && compareDecStr(p.indexMin, msgIdxStr) > 0) {
+        continue;
+      }
+      expected.push(p);
+      if (p.index && p.index !== '0' && compareDecStr(p.index, msgIdxStr) >= 0) {
+        finished.push(p);
+      }
+    }
+
+    if (finished.length > 0) {
+      if (!isGroup) {
+        receiptText = '已读';
+        showAvatar = true;
+        isUnread = false;
+      } else if (expected.length > 0 && finished.length >= expected.length) {
+        receiptText = '全部已读';
+        showAvatar = false;
+        isUnread = false;
+      } else {
+        receiptText = finished.length + '人已读';
+        showAvatar = false;
+        isUnread = false;
+      }
+    } else if (expected.length > 0 || !isGroup) {
+      receiptText = '未读';
+      showAvatar = false;
+      isUnread = true;
+    }
+  }
+
+  let changed = false;
+  const out = new Array(list.length);
+  for (let idx = 0; idx < list.length; idx++) {
+    const m = list[idx];
+    const nextText = idx === targetIdx ? receiptText : '';
+    const nextAv = idx === targetIdx ? showAvatar : false;
+    const nextUn = idx === targetIdx ? isUnread : false;
+    if (m.readReceiptText === nextText && m.readReceiptShowAvatar === nextAv && m.readReceiptUnread === nextUn) {
+      out[idx] = m;
+    } else {
+      changed = true;
+      out[idx] = Object.assign({}, m, {
+        readReceiptText: nextText,
+        readReceiptShowAvatar: nextAv,
+        readReceiptUnread: nextUn
+      });
+    }
+  }
+  return changed ? out : list;
+}
+
 export function applyImAwemeDetail(msg, awemeItem) {
   if (!msg || msg.kind !== 'video') return msg;
   if (!awemeItem) return msg;
@@ -529,13 +1150,22 @@ export function normalizeHotWords(res) {
     const rankCls = rank === 1
       ? 'dy-hot-rank dy-hot-rank-1'
       : (rank === 2 ? 'dy-hot-rank dy-hot-rank-2' : (rank === 3 ? 'dy-hot-rank dy-hot-rank-3' : 'dy-hot-rank'));
+    const ptRankCls = rank === 1
+      ? 'dy-pt-hot-rank dy-pt-hot-r1'
+      : (rank === 2 ? 'dy-pt-hot-rank dy-pt-hot-r2' : (rank === 3 ? 'dy-pt-hot-rank dy-pt-hot-r3' : 'dy-pt-hot-rank'));
+    const ptBadgeCls = lbl === 4
+      ? 'dy-pt-hot-badge dy-pt-hot-badge-boom'
+      : (lbl === 3 ? 'dy-pt-hot-badge dy-pt-hot-badge-hot' : (lbl === 1 ? 'dy-pt-hot-badge dy-pt-hot-badge-new' : ''));
     const hv = Number(it.hot_value) || 0;
     out.push({
       rank: rank,
       rankText: String(rank),
       rankCls: rankCls,
+      ptRankCls: ptRankCls,
+      ptBadgeCls: ptBadgeCls,
       word: word,
       sWord: clipText(word, 17),
+      ptWord: clipText(word, 14),
       hotText: hv > 0 ? formatCount(hv) : '',
       badge: badge,
       badgeCls: badgeCls
@@ -761,7 +1391,9 @@ export function normalizeSearchUsers(res) {
     parts.push('获赞 ' + norm.favoritedText);
     users.push(Object.assign(norm, {
       verifyText: clipText(verify, 18),
-      statsText: parts.join(' · ')
+      statsText: parts.join(' · '),
+      ptNick: clipText(norm.nickname, 9),
+      ptStatsText: clipText('粉丝 ' + norm.followerText + ' · 获赞 ' + norm.favoritedText, 13)
     }));
   }
   return Object.assign(meta, { users: users });
