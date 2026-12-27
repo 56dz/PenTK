@@ -1620,6 +1620,87 @@ async function main() {
     assert.ok(dyhttpSrc.includes('cancelCacheImage'), 'dyhttp exports cancelCacheImage');
   });
 
+  await test('fix: pickMfaWays prefers primary mobile_sms_verify, QR MFA honors way, hwModel set', async () => {
+    const { DouyinClient, pickMfaWays } = await import('../src/services/douyin/client.js');
+    const { setHttpTransport } = await import('../src/services/douyin/http.js');
+    const { buildProfile } = await import('../src/services/device_profile.js');
+
+    // Primary mobile must come first when unspecified or both present
+    const d0 = pickMfaWays({});
+    assert.equal(d0[0].way, 'mobile_sms_verify');
+    assert.equal(d0[0].type, '22');
+    assert.equal(d0[1].way, 'assist_mobile_sms_verify');
+    assert.equal(d0[1].type, '39');
+
+    const dBoth = pickMfaWays({ verify_way_name_list: 'assist_mobile_sms_verify,mobile_sms_verify' });
+    assert.equal(dBoth[0].way, 'mobile_sms_verify');
+    assert.equal(dBoth[0].type, '22');
+
+    // Only pick assist first when explicitly assist-only
+    const dAssistOnly = pickMfaWays({ verify_way_name_list: 'assist_mobile_sms_verify' });
+    assert.equal(dAssistOnly[0].way, 'assist_mobile_sms_verify');
+    assert.equal(dAssistOnly[0].type, '39');
+    assert.equal(dAssistOnly[1].way, 'mobile_sms_verify');
+
+    // sendSmsCodeForQr defaults to mobile_sms_verify + type=22 and checkQrConnect preserves std_verify_way
+    const seen = [];
+    setHttpTransport(async (req) => {
+      seen.push({ url: req.url, body: String(req.body || '') });
+      return { status: 200, headersMap: {}, setCookies: [], body: JSON.stringify({ message: 'success', data: {} }) };
+    });
+    try {
+      const cli = new DouyinClient();
+      await cli.sendSmsCodeForQr({ encrypt_uid: 'eu1', std_verify_flow_id: 'f1' });
+      assert.ok(seen[0].body.indexOf('std_verify_way=mobile_sms_verify') >= 0, 'sendSmsCodeForQr must default to mobile_sms_verify');
+
+      await cli.checkQrConnect('tok1', {
+        passport_mfa_retry_tag: '1',
+        std_verify_way: 'assist_mobile_sms_verify',
+        std_verify_token: 'vt1'
+      });
+      assert.ok(seen[1].body.indexOf('std_verify_way=assist_mobile_sms_verify') >= 0, 'checkQrConnect must preserve std_verify_way');
+    } finally {
+      setHttpTransport(null);
+    }
+
+    // buildProfile returns accurate hwModel for settings subtitle
+    assert.equal(buildProfile({ env: { width: 936, height: 280, model: 'YDPY02' } }).hwModel, 'X7 Pro');
+    assert.equal(buildProfile({ env: { width: 960, height: 266, model: 'YDPY01' } }).hwModel, 'X7');
+    assert.equal(buildProfile({ env: { width: 960, height: 266, model: 'YDPX6' } }).hwModel, 'X6 Pro');
+    assert.equal(buildProfile({ env: { width: 960, height: 266, model: 'YDPP5' } }).hwModel, 'P5');
+
+    // session.c teardown safety checks
+    const sessionSrc = fs.readFileSync(path.join(ROOT, 'native/csrc/session/session.c'), 'utf8');
+    assert.ok(sessionSrc.includes('skip unref to prevent SIGSEGV'), 'session.c skips unref if stuck != NULL');
+    assert.ok(sessionSrc.includes('closing before bin_add'), 'session.c re-checks g_pad_closing before bin_add');
+    assert.ok(sessionSrc.includes('sync_state_with_parent failed'), 'session.c drops branch when sync_state_with_parent fails');
+  });
+
+  await test('fix: portrait overlay-over-hole geometry & anti-ghosting guards', async () => {
+    const { layoutFor, layoutStyles } = await import('../src/services/layout.js');
+
+    const l7 = layoutFor(936, 280);
+    const s7 = layoutStyles(l7);
+    assert.equal(s7.pt.ptVideoOverlayOverHole.marginTop, '-280px');
+    assert.equal(s7.pt.ptVideoOverlayOverHole.width, '280px');
+    assert.equal(s7.pt.ptVideoOverlayOverHole.height, l7.portrait.videoH + 'px');
+    assert.equal(l7.portrait.videoH, 726);
+    assert.equal(s7.pt.ptVideoOverlayOverHole.transform, s7.pt.ptVideoOverlayInner.transform);
+
+    const l6 = layoutFor(960, 266);
+    const s6 = layoutStyles(l6);
+    assert.equal(s6.pt.ptVideoOverlayOverHole.marginTop, '-266px');
+    assert.equal(s6.pt.ptVideoOverlayOverHole.width, '266px');
+    assert.equal(s6.pt.ptVideoOverlayOverHole.height, l6.portrait.videoH + 'px');
+    assert.equal(l6.portrait.videoH, 750);
+    assert.equal(s6.pt.ptVideoOverlayOverHole.transform, s6.pt.ptVideoOverlayInner.transform);
+
+    const vueSrc = fs.readFileSync(path.join(ROOT, 'src/pages/index/index.vue'), 'utf8');
+    assert.ok(vueSrc.includes('key="pt-live-hole"'), 'portrait live video must render <video> hole');
+    assert.ok(vueSrc.includes('key="pt-sh-hole"'), 'portrait sheet video must render <video> hole');
+    assert.ok(!vueSrc.includes(':class="ptActAnimClass"'), 'portrait action rail over transparent hole must not animate');
+  });
+
   console.log(`\nUnit tests complete: ${passed} passed, ${failed} failed.`);
   if (failed > 0) process.exit(1);
 }

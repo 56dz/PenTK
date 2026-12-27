@@ -10,7 +10,7 @@
 | --- | --- |
 | **应用名 / 包名** | `抖音` / `pendouyin` |
 | **AppID** | `8002026122400001` |
-| **当前版本** | `2.0.1`（发布件为根目录 `PenDouyin.amr`） |
+| **当前版本** | `2.1.0`（发布件为根目录 `PenDouyin.amr`） |
 | **目标硬件** | 网易有道词典笔 **X6 Pro**（`960×266`）、**X7**（`960×266`）、**X7 Pro**（`936×280`），RK3562 / aarch64 glibc 2.17 |
 | **运行框架** | 网易有道 **Falcon 小程序框架**（Vue 2 + QuickJS `20200705` + 自定义 Native C JSAPI `.so`） |
 | **代码仓库** | `https://github.com/56dz/PenTK`（GPL-3.0） |
@@ -123,7 +123,7 @@ PenTK/
 │   ├── inspect_elf.py              # ELF64/AArch64、依赖库、glibc 版本与导出符号自动校验
 │   └── make_icons.py               # Pillow 6x 超采样生成所有应用内 PNG 图标（零 Emoji）
 ├── test/
-│   ├── run.js                      # 离线全量单元测试套件（54 项断言，需系统 Node 22+）
+│   ├── run.js                      # 离线全量单元测试套件（56 项断言，需系统 Node 22+）
 │   └── live_smoke.mjs              # 在线接口冒烟测试
 └── docs/screenshots/               # X6 Pro 真机截图（weston-screenshooter 采集）
 ```
@@ -264,7 +264,7 @@ PenTK/
 ### 6.2 常用命令速查
 
 ```powershell
-# 1. 运行全量单元测试（需系统 Node 22+，当前共 54 项）
+# 1. 运行全量单元测试（需系统 Node 22+，当前共 56 项）
 npm test
 
 # 2. 合规检查：确认 base.less 中 font-size / line-height 零 px 违规

@@ -272,6 +272,9 @@ export function layoutStyles(L) {
       ptTopInner: rotBox(P.pW, P.topH),
       ptVideoSlot: { width: px(P.videoH), height: px(L.height) },
       ptVideoOverlayInner: rotBox(P.pW, P.videoH),
+      ptVideoOverlayOverHole: Object.assign(rotBox(P.pW, P.videoH), {
+        marginTop: '-' + px(L.height)
+      }),
       ptBottomSlot: { width: px(P.bottomH), height: px(L.height) },
       ptBottomInner: rotBox(P.pW, P.bottomH),
       ptSheetSlot: { width: px(P.sheetH), height: px(L.height) },

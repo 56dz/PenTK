@@ -287,9 +287,17 @@ export function buildProfile(input) {
       : isX7Plain ? 'x7'
       : isX7 ? 'x7p' : 'x6p'
   );
+  const hwModelMap = {
+    x7p: 'X7 Pro',
+    x7: 'X7',
+    p5: 'P5',
+    x6p: 'X6 Pro'
+  };
+  const hwModel = hwModelMap[String(resolvedName)] || (isX7 ? 'X7 Pro' : 'X6 Pro');
 
   return {
     name: String(resolvedName),
+    hwModel: hwModel,
     source: ov.width || ov.height ? 'override' : envUsable ? 'env' : 'default',
     env: env ? { width: env.width, height: env.height, model: env.model } : null,
     design: { width: DESIGN.width, height: DESIGN.height },

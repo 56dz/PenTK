@@ -2483,6 +2483,12 @@ static void on_pad_added_locked(GstElement *el, GstPad *pad, void *data) {
 
     /* 关键顺序：先 add，再 link，再 sync_state_with_parent。
      * 反过来会拿到 NULL sink pad 或者状态不同步。 */
+    if (atomic_load_explicit(&g_pad_closing, memory_order_acquire) ||
+        !g_w.pipe || !g_w.pipeline_alive) {
+        pb2_logf("pad-added: closing before bin_add (caps=%s) -> drop", cn);
+        gst_object_unref(bin);
+        return;
+    }
     if (!gst_bin_add((GstBin *)g_w.pipe, bin)) {
         pb2_logf("pad-added: gst_bin_add failed");
         gst_object_unref(bin);
@@ -2546,7 +2552,13 @@ static void on_pad_added_locked(GstElement *el, GstPad *pad, void *data) {
         return;
     }
 
-    gst_element_sync_state_with_parent(bin);
+    if (!gst_element_sync_state_with_parent(bin)) {
+        pb2_logf("pad-added: sync_state_with_parent failed (caps=%s) -> drop branch", cn);
+        gst_element_set_state(bin, GST_STATE_NULL);
+        gst_bin_remove((GstBin *)g_w.pipe, bin);
+        gst_object_unref(sink);
+        return;
+    }
 
     if (strncmp(cn, "video/", 6) == 0) {
         g_w.vsink = bin;
@@ -3723,43 +3735,16 @@ static void teardown_pipeline_ex(int close_src) {
      * close_src=0：【P1-3】seek 时新 ffmpeg 已经先起来了（下载与新管线并行），
      * 这里只拆旧管线，绝不能把新源一起关掉。
      */
+    if (g_w.bus) {
+        gst_bus_set_flushing(g_w.bus, 1);
+    }
+    if (close_src && g_w.src_ready) {
+        pb2_src_close(&g_w.src);
+        g_w.src_ready = 0;
+    }
     if (g_w.pipe) {
         pb2_logf("teardown: set_state(NULL)");
         gst_element_set_state(g_w.pipe, GST_STATE_NULL);
-        /*
-         * 【首次 seek 必失败的真凶】set_state(NULL) 是**异步**的。
-         *
-         * 直接 unref 后立刻 build_pipeline()，新管线的 kmssink 会去申请
-         * plane-id=76，而旧 kmssink 的 plane 还在释放中 —— 抢不到 plane
-         * 就永远没有 video buffer 送进 on_video_buffer，表现为
-         * `first frame` 永不出现（真机日志：video branch ready 有、
-         * first audio packet 有、但 first frame 没有，15s 后超时），
-         * 紧接着 `plane not active yet (active=-1)` 一直报到 streak=4。
-         *
-         * 真机复现规律非常稳定：**每个会话的第一次 seek 必失败，
-         * 第二次/第三次必成功** —— 因为失败那次的管线本来就没拿到 plane，
-         * 再拆它时没有 plane 要释放，所以下一次就能立刻拿到。
-         *
-         * 修法：等状态真正切到 NULL（= sink 已释放 plane）再 unref。
-         * 300ms 上界保证 worker 不会被卡住（实测切换 <20ms）。
-         */
-        /*
-         * 【MPP 硬解上下文释放】
-         * 先把视频/音频分支单独转 NULL，强制 mppvideodec 走完 dispose。
-         * 直接对 pipeline 发 NULL 时，分支 bin 里的硬解器可能还在下游排队，
-         * 导致 MPP 上下文在下一条管线建立时还没退干净。
-         */
-        /*
-         * 【绝对不要在这里再 set_state(PAUSED)】
-         * set_state(NULL) 已经发出后，任何后续 set_state 都会把 NULL 转换
-         * **取消掉**。真机实测过这个错误写法：
-         *   [x] teardown: set_state(NULL)
-         *   [x] teardown: pipe->PAUSED done in 6ms (cur=2 pend=3)
-         *   [x] teardown: state->NULL gr=0 cur=2 pend=3 took 0ms
-         * gr=0 是 GST_STATE_CHANGE_FAILURE，cur=2 是 READY —— 管线卡在 READY，
-         * kmssink 的 dispose 不执行，DRM plane 76 永远不还给内核。
-         * 后果就是「每个会话第一次 seek 必不出首帧」。
-         */
         {
             GstState cur = 0, pend = 0;
             GstStateChangeReturn gr;
@@ -3769,46 +3754,49 @@ static void teardown_pipeline_ex(int close_src) {
             pb2_logf("teardown: state->NULL gr=%d cur=%d pend=%d took %lldms",
                      (int)gr, (int)cur, (int)pend, pb2_now_ms() - tw0);
             if (gr == GST_STATE_CHANGE_FAILURE || cur != GST_STATE_NULL) {
-                /*
-                 * 状态没真正到 NULL 就说明 kmssink 还活着、plane 还没还。
-                 * 再补一次 NULL 并等，避免把泄漏带进下一条管线。
-                 */
-                pb2_logf("teardown: WARN state did not reach NULL (gr=%d cur=%d) -> retry",
+                static const char *const k_child_names[] = {
+                    "src", "filesrc0", "filesrc1", "vd", "ad"
+                };
+                size_t ci;
+                GstState c2 = 0, p2 = 0;
+                pb2_logf("teardown: WARN state did not reach NULL (gr=%d cur=%d) -> force children NULL + retry",
                          (int)gr, (int)cur);
+                if (g_w.vsink) {
+                    gst_element_set_state(g_w.vsink, GST_STATE_NULL);
+                    gst_element_get_state(g_w.vsink, &c2, &p2,
+                                          (GstClockTime)1000 * 1000000ULL);
+                }
+                if (g_w.asink) {
+                    gst_element_set_state(g_w.asink, GST_STATE_NULL);
+                    gst_element_get_state(g_w.asink, &c2, &p2,
+                                          (GstClockTime)1000 * 1000000ULL);
+                }
+                for (ci = 0; ci < sizeof(k_child_names) / sizeof(k_child_names[0]); ci++) {
+                    GstElement *ch = gst_bin_get_by_name((GstBin *)g_w.pipe, k_child_names[ci]);
+                    if (ch) {
+                        gst_element_set_state(ch, GST_STATE_NULL);
+                        gst_element_get_state(ch, &c2, &p2,
+                                              (GstClockTime)1000 * 1000000ULL);
+                        gst_object_unref(ch);
+                    }
+                }
                 gst_element_set_state(g_w.pipe, GST_STATE_NULL);
                 gst_element_get_state(g_w.pipe, &cur, &pend,
                                       (GstClockTime)2000 * 1000000ULL);
                 pb2_logf("teardown: retry state->NULL cur=%d pend=%d after %lldms",
                          (int)cur, (int)pend, pb2_now_ms() - tw0);
             }
+            /* 栅栏：等任何在途的 pad-added 回调退出后再销毁管线，避免流线程悬空解引用 */
+            pthread_mutex_lock(&g_pad_mu);
+            pthread_mutex_unlock(&g_pad_mu);
+            if (cur == GST_STATE_NULL) {
+                gst_object_unref(g_w.pipe);
+            } else {
+                pb2_logf("teardown: CRITICAL pipe stuck cur=%d pend=%d -> skip unref to prevent SIGSEGV",
+                         (int)cur, (int)pend);
+            }
         }
-        /* 栅栏：等任何在途的 pad-added 回调退出后再销毁管线，避免流线程悬空解引用 */
-        pthread_mutex_lock(&g_pad_mu);
-        pthread_mutex_unlock(&g_pad_mu);
-        gst_object_unref(g_w.pipe);
         g_w.pipe = NULL;
-        /*
-         * 【历史】这里曾有一个 /tmp/pb2_settle 可调空窗实验（0~30000ms 扫描），
-         * 结论是**完全无效** —— 「首次 seek 不出首帧」的真正根因是
-         * probe_video_keyframe_ms() 的整数除法把 K 算早了 5 秒（见 src_http.c），
-         * 与 plane 交还时序无关。空窗已删除，不要再加回来。
-         */
-        /*
-         * 【首次 seek 必失败的真正根因】DRM plane 的交还是**异步**的。
-         *
-         * gst_element_get_state(NULL) 只保证 GStreamer 层面状态切到了 NULL，
-         * 不保证内核已经把 plane 76 收回。新管线的 kmssink
-         * 在旧 plane 还没交还时去申请，申请失败后**不会重试**，
-         * 于是 sink pad 不激活 → 分支反压 → demuxer 的 video src pad 被堵住
-         * → 一个 video buffer 都不推（真机实测：音频正常、视频探针零 buffer）。
-         *
-         * 等待判据必须是「summary 里已经没有视频平面」，而不是固定 sleep。
-         * 超时 600ms 保底（正常情况下 1~2 个 vblank 就收回了）。
-         */
-    }
-    if (close_src && g_w.src_ready) {
-        pb2_src_close(&g_w.src);
-        g_w.src_ready = 0;
     }
     g_w.base_ms = 0;
     g_w.direct_http = 0;

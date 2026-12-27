@@ -310,6 +310,29 @@ const BASE_COMMON = {
   round_trip_time: '50'
 };
 
+export function pickMfaWays(ctx) {
+  const c = ctx && typeof ctx === 'object' ? ctx : {};
+  const parts = [];
+  if (c.verify_way_name_list) parts.push(String(c.verify_way_name_list));
+  if (c.std_verify_way) parts.push(String(c.std_verify_way));
+  if (c.verify_ways) {
+    parts.push(typeof c.verify_ways === 'string' ? c.verify_ways : JSON.stringify(c.verify_ways));
+  }
+  const text = parts.join(' ');
+  const hasPrimary = text.indexOf('mobile_sms_verify') >= 0 && text.replace(/assist_mobile_sms_verify/g, '').indexOf('mobile_sms_verify') >= 0;
+  const hasAssist = text.indexOf('assist_mobile_sms_verify') >= 0;
+  if (hasAssist && !hasPrimary) {
+    return [
+      { way: 'assist_mobile_sms_verify', type: '39' },
+      { way: 'mobile_sms_verify', type: '22' }
+    ];
+  }
+  return [
+    { way: 'mobile_sms_verify', type: '22' },
+    { way: 'assist_mobile_sms_verify', type: '39' }
+  ];
+}
+
 export class DouyinApiError extends Error {
   constructor(message, status, body) {
     super(message);
@@ -797,7 +820,7 @@ export class DouyinClient {
       formObj.std_verify_template = verifyContext.std_verify_template || 'ato_web';
       formObj.std_verify_token = verifyContext.std_verify_token || '';
       formObj.std_verify_type = verifyContext.std_verify_type || 'MFA';
-      formObj.std_verify_way = 'mobile_sms_verify';
+      formObj.std_verify_way = verifyContext.std_verify_way || 'mobile_sms_verify';
     }
     const baseQ = this.passportCommonQuery({ pVerReal: verifyContext ? '1.0.0.444' : '0' });
     const signed = passportSign(baseQ, signBody);
@@ -852,8 +875,9 @@ export class DouyinClient {
 
   async sendSmsCodeForQr(verifyCtx, opts) {
     const o = opts || {};
-    const type = o.type || '39';
-    const way = o.way || 'assist_mobile_sms_verify';
+    const def = pickMfaWays(verifyCtx)[0];
+    const way = o.way || def.way;
+    const type = o.type || (way === 'assist_mobile_sms_verify' ? '39' : '22');
     const pathname = '/passport/web/send_code/';
     const q = {
       passport_jssdk_version: '5.1.2',
@@ -900,8 +924,9 @@ export class DouyinClient {
 
   async validateSmsCodeForQr(verifyCtx, smsCode, opts) {
     const o = opts || {};
-    const type = o.type || '39';
-    const way = o.way || 'assist_mobile_sms_verify';
+    const def = pickMfaWays(verifyCtx)[0];
+    const way = o.way || def.way;
+    const type = o.type || (way === 'assist_mobile_sms_verify' ? '39' : '22');
     const pathname = '/passport/web/validate_code/';
     const q = {
       passport_jssdk_version: '5.1.2',
@@ -1464,9 +1489,8 @@ export class DouyinClient {
     const d = decision || {};
     const cp = d.common_params || {};
     const ep = d.event_params || {};
-    const ways = String(d.verify_way_name_list || '');
-    const defaultWay = ways.indexOf('assist_mobile_sms_verify') >= 0 ? 'assist_mobile_sms_verify' : 'mobile_sms_verify';
-    const way = o.way || defaultWay;
+    const def = pickMfaWays(d)[0];
+    const way = o.way || def.way;
     const type = o.type || (way === 'assist_mobile_sms_verify' ? '39' : '22');
     const pathname = '/passport/web/send_code/';
     const q = {
@@ -1513,9 +1537,8 @@ export class DouyinClient {
     const d = decision || {};
     const cp = d.common_params || {};
     const ep = d.event_params || {};
-    const ways = String(d.verify_way_name_list || '');
-    const defaultWay = ways.indexOf('assist_mobile_sms_verify') >= 0 ? 'assist_mobile_sms_verify' : 'mobile_sms_verify';
-    const way = o.way || defaultWay;
+    const def = pickMfaWays(d)[0];
+    const way = o.way || def.way;
     const type = o.type || (way === 'assist_mobile_sms_verify' ? '39' : '22');
     const pathname = '/passport/web/validate_code/';
     const q = {

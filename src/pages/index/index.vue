@@ -1,6 +1,6 @@
 <template>
   <!-- Top-level Portrait QR Login & SMS MFA page (90° vertical grip) -->
-  <div v-if="loginModal.visible && isPortraitMode" class="dy-pt-root">
+  <div v-if="loginModal.visible && isPortraitMode" key="login-pt" class="dy-pt-root">
     <div class="dy-pt-canvas" :style="L.pt.ptFullCanvas">
       <div class="dy-pt-page dy-pt-page-in">
         <div class="dy-pt-topbar" :style="ptTopBarStyle">
@@ -58,7 +58,7 @@
   </div>
 
   <!-- Top-level Douyin Web QR Login & SMS MFA page (v-if replacement, no absolute overlays on Falcon) -->
-  <div v-else-if="loginModal.visible" class="dy-login-page">
+  <div v-else-if="loginModal.visible" key="login-land" class="dy-login-page">
     <div class="dy-login-card">
       <div v-if="loginModal.step === 'qr'" class="dy-qr-box">
         <image v-if="loginModal.qrPath" class="dy-qr-img" :src="loginModal.qrPath" resize="contain"></image>
@@ -104,7 +104,7 @@
   </div>
 
   <!-- Top-level Portrait Sponsor QR Modal -->
-  <div v-else-if="sponsorModalVisible && isPortraitMode" class="dy-pt-root">
+  <div v-else-if="sponsorModalVisible && isPortraitMode" key="sponsor-pt" class="dy-pt-root">
     <div class="dy-pt-canvas" :style="L.pt.ptFullCanvas">
       <div class="dy-pt-page dy-pt-page-in">
         <div class="dy-pt-topbar" :style="ptTopBarStyle">
@@ -132,7 +132,7 @@
   </div>
 
   <!-- Top-level Landscape Sponsor QR Modal -->
-  <div v-else-if="sponsorModalVisible" class="dy-sponsor-page">
+  <div v-else-if="sponsorModalVisible" key="sponsor-land" class="dy-sponsor-page">
     <div class="dy-sponsor-card">
       <div class="dy-sponsor-qr-box">
         <image class="dy-sponsor-qr-img" :src="icons.sponsorQr" resize="contain"></image>
@@ -151,7 +151,7 @@
   </div>
 
   <!-- Top-level First-Run Orientation Preference Picker -->
-  <div v-else-if="showModePicker" class="dy-picker-page">
+  <div v-else-if="showModePicker" key="mode-picker" class="dy-picker-page">
     <div class="dy-picker-head">
       <image class="dy-picker-logo" :src="icons.logo" resize="contain"></image>
       <text class="dy-picker-title">选择界面偏好</text>
@@ -193,7 +193,7 @@
   </div>
 
   <!-- Top-level Fullscreen Launch Splash (100vw x 100vh) -->
-  <div v-else-if="bootSplash && isPortraitMode" class="dy-pt-root">
+  <div v-else-if="bootSplash && isPortraitMode" key="splash-pt" class="dy-pt-root">
     <div class="dy-pt-canvas dy-pt-canvas-dark" :style="L.pt.ptFullCanvas">
       <div class="dy-pt-splash">
         <image class="dy-pt-splash-logo" :src="icons.logo" resize="contain"></image>
@@ -211,7 +211,7 @@
     </div>
   </div>
 
-  <div v-else-if="bootSplash" class="dy-splash-page">
+  <div v-else-if="bootSplash" key="splash-land" class="dy-splash-page">
     <image class="dy-splash-logo" :src="icons.logo" resize="contain"></image>
     <text class="dy-splash-slogan">抖音记录美好生活</text>
     <text class="dy-splash-status">{{ bootSplashText }}</text>
@@ -226,7 +226,7 @@
   </div>
 
   <!-- ==================== PORTRAIT MODE (90° VERTICAL GRIP) ==================== -->
-  <div v-else-if="isPortraitMode && mode === 'play' && !ptSubPage" :class="holeVisible ? 'dy-pt-root dy-pt-root-live' : 'dy-pt-root'">
+  <div v-else-if="isPortraitMode && mode === 'play' && !ptSubPage" key="pt-play" :class="holeVisible ? 'dy-pt-root dy-pt-root-live' : 'dy-pt-root'">
     <!-- Slot 1 (Normal Feed): Bottom Info Strip + Nav Bar -->
     <div v-if="!showDrawer" class="dy-pt-slot-cinema" :style="L.pt.ptBottomSlot">
       <div class="dy-pt-inner" :style="L.pt.ptBottomInner">
@@ -390,11 +390,11 @@
       </div>
     </div>
 
-    <!-- Slot 2 (Normal Feed): Full-Bleed Photo Stage / Full-Width Idle Cover / Video Stage + Action Rail + Floating Bar -->
+    <!-- Slot 2 (Normal Feed): Full-Bleed Photo Stage / Full-Width Idle Cover / Video Hole + Overlay -->
     <div v-if="!showDrawer" :class="holeVisible ? 'dy-pt-slot-video' : 'dy-pt-slot-solid'" :style="L.pt.ptVideoSlot">
-      <div :class="holeVisible ? 'dy-pt-inner-trans dy-pt-stage-col' : 'dy-pt-inner dy-pt-stage-col dy-pt-stage-solid'" :style="L.pt.ptVideoOverlayInner">
-        <!-- Photo-Post: 100% full-width centered image + sleek horizontal action bar (zero 52px dead right gutter) -->
-        <div v-if="curItem.isImages" class="dy-pt-photo-col">
+      <!-- Photo-Post: 100% full-width centered image + sleek horizontal action bar (zero 52px dead right gutter) -->
+      <div v-if="curItem.isImages" key="pt-stage-photo" class="dy-pt-inner dy-pt-stage-col dy-pt-stage-solid" :style="L.pt.ptVideoOverlayInner">
+        <div class="dy-pt-photo-col">
           <div class="dy-pt-photo-stage" @touchstart="onPtStageTS" @touchend="onPtStageTE" @click="onPtStageTap">
             <div :class="ptPhotoAnimClass">
               <image class="dy-pt-photo-img" :src="curPhotoUrl" resize="contain"></image>
@@ -426,9 +426,11 @@
             </div>
           </div>
         </div>
+      </div>
 
-        <!-- Video Loading / Error: full 266px width so cover matches KMS plane with zero horizontal snap -->
-        <div v-else-if="!holeVisible" class="dy-pt-idle-full" @touchstart="onPtStageTS" @touchend="onPtStageTE" @click="onPtStageTap">
+      <!-- Video Loading / Error: full width opaque cover until first decoded frame arrives -->
+      <div v-if="!curItem.isImages && !holeVisible" key="pt-stage-idle" class="dy-pt-inner dy-pt-stage-col dy-pt-stage-solid" :style="L.pt.ptVideoOverlayInner">
+        <div class="dy-pt-idle-full" @touchstart="onPtStageTS" @touchend="onPtStageTE" @click="onPtStageTap">
           <div :key="'pt-id-' + stageAnimKey" :class="ptStageIdleClass">
             <image v-if="curItem.cover && play.state !== 'error'" class="dy-pt-idle-cover" :src="curItem.cover" resize="contain"></image>
             <image v-if="!curItem.cover || play.state === 'error'" class="dy-pt-idle-logo" :src="icons.logo" resize="contain"></image>
@@ -439,13 +441,16 @@
             </div>
           </div>
         </div>
+      </div>
 
-        <!-- Live Hardware Video: transparent full-bleed stage + steady right action rail -->
-        <div v-else class="dy-pt-stage-row">
+      <!-- Live Hardware Video: unrotated <video> hole sibling + rotated transparent action rail & floating bar -->
+      <video v-if="!curItem.isImages && holeVisible" key="pt-live-hole" class="dy-pt-hole-v" :style="L.pt.ptVideoSlot" @touchstart="onPtStageTS" @touchend="onPtStageTE" @click="onPtStageTap"></video>
+      <div v-if="!curItem.isImages && holeVisible" key="pt-live-ov" class="dy-pt-inner-trans dy-pt-stage-col dy-pt-ov-over-hole" :style="L.pt.ptVideoOverlayOverHole">
+        <div class="dy-pt-stage-row">
           <div class="dy-pt-stage-main" @touchstart="onPtStageTS" @touchend="onPtStageTE" @click="onPtStageTap"></div>
 
           <div :class="showFloatingBar ? 'dy-pt-act-col dy-pt-act-col-bar' : 'dy-pt-act-col'">
-            <div :class="ptActAnimClass">
+            <div class="dy-pt-act-anim">
               <div class="dy-pt-avatar-wrap">
                 <div class="dy-pt-avatar-btn" @click="onOpenCurrentAuthor">
                   <image v-if="curItem.authorAvatar" class="dy-pt-avatar-img" :src="curItem.authorAvatar" resize="cover"></image>
@@ -478,7 +483,7 @@
           </div>
         </div>
 
-        <div v-if="showFloatingBar && !curItem.isImages" class="dy-pt-float-bar" :style="L.pt.ptFloatBar">
+        <div v-if="showFloatingBar" class="dy-pt-float-bar" :style="L.pt.ptFloatBar">
           <div class="dy-pt-float-seek">
             <seekbar class="dy-pt-seek-bar" :style="L.pt.ptSeekTrack" :max="seekMax" :value="seekVal" :active-color="'#FFFFFF'" :track-color="'rgba(255,255,255,0.24)'" :handle-color="'#FFFFFF'" @changing="onSeekChanging" @change="onSeekChange"></seekbar>
           </div>
@@ -504,9 +509,10 @@
       </div>
     </div>
 
-    <!-- Slot 2 (Sheet Mode): Shrunken Video / Photo / Cover -->
+    <!-- Slot 2 (Sheet Mode): Shrunken Video Hole / Photo / Cover -->
     <div v-if="showDrawer" :class="holeVisible ? 'dy-pt-slot-video' : 'dy-pt-slot-solid'" :style="L.pt.ptSheetVideoSlot">
-      <div :class="holeVisible ? 'dy-pt-inner-trans' : 'dy-pt-inner dy-pt-stage-solid'" :style="L.pt.ptSheetVideoOverlayInner" @click="onCloseDrawer">
+      <video v-if="!curItem.isImages && holeVisible" key="pt-sh-hole" class="dy-pt-hole-v" :style="L.pt.ptSheetVideoSlot" @click="onCloseDrawer"></video>
+      <div v-if="curItem.isImages || !holeVisible" key="pt-sh-solid" class="dy-pt-inner dy-pt-stage-solid" :style="L.pt.ptSheetVideoOverlayInner" @click="onCloseDrawer">
         <image v-if="curItem.isImages && curPhotoUrl" class="dy-pt-stage-img" :src="curPhotoUrl" resize="contain"></image>
         <image v-if="!curItem.isImages && !holeVisible && curItem.cover" class="dy-pt-stage-img" :src="curItem.cover" resize="contain"></image>
       </div>
@@ -541,7 +547,7 @@
   </div>
 
   <!-- ==================== PORTRAIT NON-VIDEO PAGES ==================== -->
-  <div v-else-if="isPortraitMode" class="dy-pt-root">
+  <div v-else-if="isPortraitMode" key="pt-sub" class="dy-pt-root">
     <div class="dy-pt-canvas" :style="L.pt.ptFullCanvas">
       <!-- Sub-page: Private Chat Detail -->
       <div v-if="ptSubPage === 'chat'" :key="'pt-sub-chat'" class="dy-pt-page dy-pt-page-in">
@@ -1068,7 +1074,7 @@
   </div>
 
   <!-- Main Douyin Web Application Shell -->
-  <div v-else :class="rootPageClass">
+  <div v-else key="land-root" :class="rootPageClass">
 
     <!-- ==================== PERSISTENT DOUYIN WEB LEFT SIDEBAR ==================== -->
     <div v-if="!immersive" class="dy-rail" :style="L.rail">
@@ -2049,7 +2055,7 @@
 </template>
 
 <script>
-import { DouyinClient } from '../../services/douyin/client.js';
+import { DouyinClient, pickMfaWays } from '../../services/douyin/client.js';
 import {
   normalizeAweme,
   normalizeFollowFeedItems,
@@ -2322,6 +2328,8 @@ export default {
         step: 'qr',
         mfaMode: 'login',
         mfaTitle: '短信二次验证',
+        mfaWay: '',
+        mfaType: '',
         qrPath: '',
         statusText: '正在获取二维码…',
         hintText: '请打开手机抖音 App 扫码登录',
@@ -2680,7 +2688,7 @@ export default {
       return this.msgDraft ? clipText(this.msgDraft, 22) : '点击输入私信内容…';
     },
     settingSubtitle() {
-      return '抖音 · 有道 ' + (this.deviceModelLabel || 'X6 Pro') + ' v2.0.1';
+      return '抖音 · 有道 ' + (this.deviceModelLabel || 'X6 Pro') + ' v2.1.0';
     },
     searchInputText() {
       return this.searchQuery ? clipText(this.searchQuery, 28) : '搜索视频、用户或感兴趣的内容';
@@ -2978,7 +2986,12 @@ export default {
       try {
         const profile = await ensureProfile();
         this.L = layoutStyles(profile.layout);
-        if (profile && profile.hwModel) this.deviceModelLabel = profile.hwModel;
+        if (profile && profile.hwModel) {
+          this.deviceModelLabel = profile.hwModel;
+        } else if (profile && profile.name) {
+          const nm = { x7p: 'X7 Pro', x7: 'X7', p5: 'P5', x6p: 'X6 Pro' };
+          this.deviceModelLabel = nm[profile.name] || 'X6 Pro';
+        }
       } catch (e) { /* keep boot layout */ }
 
       this.settings = await loadVideoSettings();
@@ -3718,7 +3731,7 @@ export default {
     /* ---------------- PLAYBACK ---------------- */
     stopPoll() {
       if (this._poll) {
-        clearInterval(this._poll);
+        clearTimeout(this._poll);
         this._poll = 0;
       }
       if (this._seekDebounce) {
@@ -3846,9 +3859,10 @@ export default {
       this.bootSplash = false;
       this.bootSplashError = false;
       this.play = Object.assign({}, this.play, {
-        state: 'playing',
+        state: 'loading',
         session: r.session,
         durationMs: r.session.durationMs || this.play.durationMs,
+        frames: 0,
         note: ''
       });
       this.barVisible = false;
@@ -3878,77 +3892,89 @@ export default {
 
     startPoll(myGen) {
       this.stopPoll();
-      this._poll = setInterval(async () => {
-        if (this.gen !== myGen) {
-          this.stopPoll();
-          return;
-        }
-        const st = await readStatus(this.makeCtx(myGen));
-        if (this.gen !== myGen) return;
+      const self = this;
+      const tick = async () => {
+        self._poll = 0;
+        if (self.gen !== myGen) return;
+        const st = await readStatus(self.makeCtx(myGen));
+        if (self.gen !== myGen) return;
 
-        const durMs = Number(this.play.durationMs) || Number(this.curItem.durationMs) || 0;
+        const durMs = Number(self.play.durationMs) || Number(self.curItem.durationMs) || 0;
+        const stFrames = Number(st.frames) || 0;
+        const hasFrame = stFrames > 0;
 
-        if (st.frames > 0) {
-          this._noFrameAt = 0;
-          if (st.state === 'playing') this._everPlayed = true;
+        if (hasFrame) {
+          self._noFrameAt = 0;
+          if (st.state === 'playing' || st.state === 'paused') self._everPlayed = true;
         }
 
         if (isStreamEnded(st, durMs)) {
-          this.stopPoll();
-          this.play = Object.assign({}, this.play, { state: 'ended', positionMs: durMs, frames: st.frames, note: '已播完' });
-          logWarn('[douyin] stream ended id=' + this.curItem.id);
-          if (this.settings.autoPlayNext && this.playlist.length > 1) {
-            this.onPlayNext();
+          self.stopPoll();
+          self.play = Object.assign({}, self.play, { state: 'ended', positionMs: durMs, frames: stFrames, note: '已播完' });
+          logWarn('[douyin] stream ended id=' + self.curItem.id);
+          if (self.settings.autoPlayNext && self.playlist.length > 1) {
+            self.onPlayNext();
           } else {
             // Loop current video like Douyin when 连播 is off
-            this.playItem(this.curItem, 0);
+            self.playItem(self.curItem, 0);
           }
           return;
         }
 
         if (st.screenOff) {
-          if (st.frames === 0 && this._noFrameAt > 0) this._noFrameAt = Date.now();
-        } else if (this._noFrameAt > 0 && st.frames === 0 && Date.now() - this._noFrameAt > NO_FRAME_FAIL_MS) {
-          this.stopPoll();
-          this.play = Object.assign({}, this.play, { state: 'error', note: '起播超时（无画面）' });
+          if (!hasFrame && self._noFrameAt > 0) self._noFrameAt = Date.now();
+        } else if (self._noFrameAt > 0 && !hasFrame && Date.now() - self._noFrameAt > NO_FRAME_FAIL_MS) {
+          self.stopPoll();
+          self.play = Object.assign({}, self.play, { state: 'error', note: '起播超时（无画面）' });
           logWarn('[douyin] no-frame timeout');
           return;
         }
 
-        if (!st.screenOff && st.state === 'playing' && st.frames > 0) {
-          if (st.frames === this._lastFrames && st.videoStallMs > STALL_SILENT_MS) {
-            if (!this._stallAt) this._stallAt = Date.now();
-            if (Date.now() - this._stallAt > HARD_STALL_MS - STALL_SILENT_MS && this._recoverCount < 2) {
-              this._recoverCount++;
-              this._stallAt = 0;
-              logWarn('[douyin] hard stall -> recover #' + this._recoverCount);
-              seekTo(this.makeCtx(myGen), st.positionMs, durMs);
+        if (!st.screenOff && st.state === 'playing' && hasFrame) {
+          if (stFrames === self._lastFrames && st.videoStallMs > STALL_SILENT_MS) {
+            if (!self._stallAt) self._stallAt = Date.now();
+            if (Date.now() - self._stallAt > HARD_STALL_MS - STALL_SILENT_MS && self._recoverCount < 2) {
+              self._recoverCount++;
+              self._stallAt = 0;
+              logWarn('[douyin] hard stall -> recover #' + self._recoverCount);
+              seekTo(self.makeCtx(myGen), st.positionMs, durMs);
             }
           } else {
-            this._stallAt = 0;
+            self._stallAt = 0;
           }
-          this._lastFrames = st.frames;
+          self._lastFrames = stFrames;
         }
 
-        const nextState = st.state === 'playing'
-          ? 'playing'
-          : (st.state === 'paused' ? 'paused' : (st.state === 'error' ? 'error' : this.play.state));
-        const nextPos = this._seeking
-          ? this.play.positionMs
-          : ((typeof st.positionMs === 'number' && isFinite(st.positionMs)) ? st.positionMs : this._lastPosMs);
-        this._lastPosMs = nextPos;
+        const readyForHole = hasFrame || self._everPlayed;
+        const nextState = st.state === 'error'
+          ? 'error'
+          : (st.state === 'paused'
+            ? (readyForHole ? 'paused' : 'loading')
+            : (st.state === 'playing'
+              ? (readyForHole ? 'playing' : 'loading')
+              : self.play.state));
+        const nextPos = self._seeking
+          ? self.play.positionMs
+          : ((typeof st.positionMs === 'number' && isFinite(st.positionMs)) ? st.positionMs : self._lastPosMs);
+        self._lastPosMs = nextPos;
 
-        const stateChanged = (nextState !== this.play.state) || (this.play.note !== '');
-        const posSecChanged = this.barVisible && !this._seeking &&
-          Math.floor(nextPos / 1000) !== Math.floor((Number(this.play.positionMs) || 0) / 1000);
+        const stateChanged = (nextState !== self.play.state) || (self.play.note !== '');
+        const posSecChanged = self.barVisible && !self._seeking &&
+          Math.floor(nextPos / 1000) !== Math.floor((Number(self.play.positionMs) || 0) / 1000);
         if (stateChanged || posSecChanged) {
-          this.play = Object.assign({}, this.play, {
+          self.play = Object.assign({}, self.play, {
             state: nextState,
-            positionMs: this.barVisible ? nextPos : this.play.positionMs,
+            positionMs: self.barVisible ? nextPos : self.play.positionMs,
+            frames: stFrames || self.play.frames || 0,
             note: ''
           });
         }
-      }, 1000);
+
+        if (self.gen !== myGen) return;
+        const delay = self._everPlayed ? 1000 : 150;
+        self._poll = setTimeout(tick, delay);
+      };
+      this._poll = setTimeout(tick, 150);
     },
 
     async onRetryPlay() {
@@ -5003,6 +5029,8 @@ export default {
         step: 'mfa',
         mfaMode: 'action',
         mfaTitle: title || '安全验证',
+        mfaWay: '',
+        mfaType: '',
         qrPath: '',
         statusText: '触发安全验证，请点击发送短信验证码',
         hintText: '验证通过后将自动完成操作',
@@ -6658,6 +6686,8 @@ export default {
         step: 'qr',
         mfaMode: 'login',
         mfaTitle: '短信二次验证',
+        mfaWay: '',
+        mfaType: '',
         qrPath: '',
         statusText: '正在获取二维码…',
         hintText: '请打开手机抖音 App 扫码登录',
@@ -6722,6 +6752,8 @@ export default {
               this.stopQrPoll();
               this.loginModal = Object.assign({}, this.loginModal, {
                 step: 'mfa',
+                mfaWay: '',
+                mfaType: '',
                 verifyCtx: r.verifyContext,
                 statusText: '需要短信二次验证，请点击发送验证码',
                 smsCode: '',
@@ -6745,20 +6777,34 @@ export default {
     async onSendMfaSms() {
       if (!this.loginModal.verifyCtx) return;
       try {
+        const candidates = pickMfaWays(this.loginModal.verifyCtx);
         let sc = null;
-        if (this.loginModal.mfaMode === 'action') {
-          sc = await this.client.sendSmsCodeSecondary(this.loginModal.verifyCtx);
-          if (!sc || sc.message !== 'success') {
-            sc = await this.client.sendSmsCodeSecondary(this.loginModal.verifyCtx, { way: 'mobile_sms_verify', type: '22' });
+        let usedCand = null;
+        let firstErr = '';
+        for (let i = 0; i < candidates.length; i++) {
+          const cand = candidates[i];
+          const res = this.loginModal.mfaMode === 'action'
+            ? await this.client.sendSmsCodeSecondary(this.loginModal.verifyCtx, cand)
+            : await this.client.sendSmsCodeForQr(this.loginModal.verifyCtx, cand);
+          if (res && res.message === 'success') {
+            sc = res;
+            usedCand = cand;
+            break;
           }
-        } else {
-          sc = await this.client.sendSmsCodeForQr(this.loginModal.verifyCtx);
+          if (!firstErr && res && res.data && res.data.description) {
+            firstErr = String(res.data.description);
+          }
+          sc = res;
         }
-        if (sc && sc.message === 'success') {
+        if (sc && sc.message === 'success' && usedCand) {
           const mob = (sc.data && sc.data.mobile) || '绑定手机';
-          this.loginModal = Object.assign({}, this.loginModal, { statusText: '已发送至 ' + mob });
+          this.loginModal = Object.assign({}, this.loginModal, {
+            mfaWay: usedCand.way,
+            mfaType: usedCand.type,
+            statusText: '已发送至 ' + mob
+          });
         } else {
-          const desc = (sc && sc.data && sc.data.description) || '发送失败，请稍后重试';
+          const desc = firstErr || (sc && sc.data && sc.data.description) || '发送失败，请稍后重试';
           this.loginModal = Object.assign({}, this.loginModal, { statusText: desc });
         }
       } catch (e) {
@@ -6787,10 +6833,24 @@ export default {
     async submitMfaCode(code) {
       this.loginModal = Object.assign({}, this.loginModal, { statusText: '正在校验验证码…' });
       try {
+        const baseCands = pickMfaWays(this.loginModal.verifyCtx);
+        const candidates = [];
+        if (this.loginModal.mfaWay) {
+          candidates.push({
+            way: this.loginModal.mfaWay,
+            type: this.loginModal.mfaType || (this.loginModal.mfaWay === 'assist_mobile_sms_verify' ? '39' : '22')
+          });
+        }
+        for (let i = 0; i < baseCands.length; i++) {
+          if (!this.loginModal.mfaWay || baseCands[i].way !== this.loginModal.mfaWay) {
+            candidates.push(baseCands[i]);
+          }
+        }
         if (this.loginModal.mfaMode === 'action') {
-          let vc = await this.client.validateSmsCodeSecondary(this.loginModal.verifyCtx, code);
-          if (!vc || vc.message !== 'success') {
-            vc = await this.client.validateSmsCodeSecondary(this.loginModal.verifyCtx, code, { way: 'mobile_sms_verify', type: '22' });
+          let vc = null;
+          for (let i = 0; i < candidates.length; i++) {
+            vc = await this.client.validateSmsCodeSecondary(this.loginModal.verifyCtx, code, candidates[i]);
+            if (vc && vc.message === 'success') break;
           }
           if (!vc || vc.message !== 'success') {
             this.loginModal = Object.assign({}, this.loginModal, { statusText: '验证码错误，请重试' });
@@ -6813,13 +6873,20 @@ export default {
           }
           return;
         }
-        const vc = await this.client.validateSmsCodeForQr(this.loginModal.verifyCtx, code);
+        let vc = null;
+        let usedWay = candidates[0].way;
+        for (let i = 0; i < candidates.length; i++) {
+          usedWay = candidates[i].way;
+          vc = await this.client.validateSmsCodeForQr(this.loginModal.verifyCtx, code, candidates[i]);
+          if (vc && vc.message === 'success') break;
+        }
         if (!vc || vc.message !== 'success') {
           this.loginModal = Object.assign({}, this.loginModal, { statusText: '验证码错误，请重试' });
           return;
         }
         const retryCtx = Object.assign({}, this.loginModal.verifyCtx, {
           passport_mfa_retry_tag: '1',
+          std_verify_way: usedWay,
           std_verify_token: (vc.data && vc.data.ticket) || this.loginModal.verifyCtx.std_verify_token || ''
         });
         const r = await this.client.checkQrConnect(this.client.qrToken, retryCtx);
@@ -7055,6 +7122,13 @@ export default {
         this.immersive = false;
         this.barVisible = false;
         this.ptSubPage = '';
+        if (targetItem && this.mode === 'play') {
+          this.gen++;
+          this._openingPlay = false;
+          this.stopPoll();
+          player.stopSync();
+          this.play = Object.assign({}, emptyPlay(), { state: 'loading', note: '正在切换方向…' });
+        }
         this.settings = Object.assign({}, this.settings, { uiMode: next, uiModeChosen: true });
         await saveVideoSettings(this.settings);
         this.showToast(next === 'portrait' ? '已切换竖屏' : '已切换横屏', 1600);
