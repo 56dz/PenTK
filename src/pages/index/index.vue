@@ -150,43 +150,92 @@
     </div>
   </div>
 
-  <!-- Top-level First-Run Orientation Preference Picker -->
+  <!-- Top-level First-Run / Version-Update Orientation Preference Picker -->
   <div v-else-if="showModePicker" key="mode-picker" class="dy-picker-page">
     <div class="dy-picker-head">
       <image class="dy-picker-logo" :src="icons.logo" resize="contain"></image>
-      <text class="dy-picker-title">选择界面偏好</text>
-      <text class="dy-picker-sub">后续可随时在「设置」或顶部按钮一键切换横竖屏</text>
+      <text class="dy-picker-title">选择播放偏好</text>
+      <text class="dy-picker-sub">新版本首次提示 · 后续可随时在「设置」或顶部按钮一键切换横竖屏</text>
     </div>
     <div class="dy-picker-cards">
-      <div class="dy-picker-card dy-picker-card-hot" @click="onPickUiMode('portrait')">
+      <div class="dy-picker-card dy-picker-card-hot" @click="onPickUiMode('landscape')">
         <div class="dy-picker-card-top">
           <div class="dy-picker-title-row">
-            <div class="dy-picker-icon-pt"></div>
-            <text class="dy-picker-card-title">竖屏模式</text>
+            <div class="dy-picker-icon-ld"></div>
+            <text class="dy-picker-card-title">横屏模式</text>
           </div>
           <div class="dy-picker-badge">
             <text class="dy-picker-badge-text">推荐</text>
           </div>
         </div>
         <div class="dy-picker-desc-box">
-          <text class="dy-picker-card-desc">竖握词典笔刷短视频与图文，仿手机抖音体验</text>
+          <text class="dy-picker-card-desc">横握大屏浏览，仿抖音网页版经典剧场布局</text>
+          <text class="dy-picker-card-rec">支持完整个性化推荐，体验最佳</text>
         </div>
         <div class="dy-picker-card-cta dy-picker-card-cta-rose">
-          <text class="dy-picker-cta-text">选择竖屏</text>
+          <text class="dy-picker-cta-text">选择横屏</text>
         </div>
       </div>
-      <div class="dy-picker-card" @click="onPickUiMode('landscape')">
+      <div class="dy-picker-card" @click="onPickUiMode('portrait')">
         <div class="dy-picker-card-top">
           <div class="dy-picker-title-row">
-            <div class="dy-picker-icon-ld"></div>
-            <text class="dy-picker-card-title">横屏模式</text>
+            <div class="dy-picker-icon-pt"></div>
+            <text class="dy-picker-card-title">竖屏模式</text>
           </div>
         </div>
         <div class="dy-picker-desc-box">
-          <text class="dy-picker-card-desc">横握大屏浏览，仿抖音网页版经典剧场布局</text>
+          <text class="dy-picker-card-desc">竖握词典笔刷短视频与图文，仿手机体验</text>
+          <text class="dy-picker-card-warn">竖屏无个性化推荐，是无法解决的底层问题</text>
         </div>
         <div class="dy-picker-card-cta dy-picker-card-cta-dim">
-          <text class="dy-picker-cta-text">选择横屏</text>
+          <text class="dy-picker-cta-text">选择竖屏</text>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top-level First-Run / Version-Update Network Notice Modal (Portrait) -->
+  <div v-else-if="showNetworkNotice && isPortraitMode" key="notice-pt" class="dy-pt-root">
+    <div class="dy-pt-canvas dy-pt-canvas-dark" :style="L.pt.ptFullCanvas">
+      <div class="dy-pt-notice-page">
+        <image class="dy-pt-notice-logo" :src="icons.logo" resize="contain"></image>
+        <div class="dy-pt-notice-badge">
+          <text class="dy-pt-notice-badge-text">重要提示</text>
+        </div>
+        <text class="dy-pt-notice-title">网络环境提示</text>
+        <div class="dy-pt-notice-card">
+          <text class="dy-pt-notice-desc">部分学校网络环境可能存在封禁或限速抖音的情况，会导致视频加载缓慢、失败或无法刷新。</text>
+          <div class="dy-pt-notice-tip-box">
+            <text class="dy-pt-notice-tip-label">使用建议</text>
+            <text class="dy-pt-notice-tip">推荐配合 PenXray 一起使用，以获得更稳定的连接与播放体验。</text>
+          </div>
+        </div>
+        <div class="dy-pt-notice-btn" @click="onDismissNetworkNotice">
+          <text class="dy-pt-notice-btn-txt">我知道了，进入抖音</text>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top-level First-Run / Version-Update Network Notice Modal (Landscape) -->
+  <div v-else-if="showNetworkNotice" key="notice-land" class="dy-notice-page">
+    <div class="dy-notice-card">
+      <div class="dy-notice-head">
+        <image class="dy-notice-logo" :src="icons.logo" resize="contain"></image>
+        <text class="dy-notice-title">网络环境提示</text>
+        <div class="dy-notice-badge">
+          <text class="dy-notice-badge-text">重要提示</text>
+        </div>
+      </div>
+      <div class="dy-notice-body">
+        <text class="dy-notice-desc">部分学校网络环境可能存在封禁或限速抖音的情况，导致视频加载缓慢、失败或无法刷新。</text>
+        <div class="dy-notice-tip-box">
+          <text class="dy-notice-tip-text">推荐配合 PenXray 一起使用，以获得更稳定的连接与播放体验。</text>
+        </div>
+      </div>
+      <div class="dy-notice-btns">
+        <div class="dy-btn dy-btn-first dy-btn-rose" @click="onDismissNetworkNotice">
+          <text class="dy-btn-text">我知道了，进入抖音</text>
         </div>
       </div>
     </div>
@@ -2103,14 +2152,21 @@ import {
   flushPendingCookies,
   loadSearchHistory,
   saveSearchHistory,
+  loadMobileDevice,
+  saveMobileDevice,
+  loadPortraitSeen,
+  savePortraitSeen,
   logWarn
 } from '../../services/storage.js';
 import {
   DEFAULT_VIDEO_SETTINGS,
+  MODE_PICKER_VERSION,
+  NETWORK_NOTICE_VERSION,
   loadVideoSettings,
   saveVideoSettings,
   isPortraitUi,
   shouldShowModePicker,
+  shouldShowNetworkNotice,
   nextUiMode,
   nextPortraitFilter,
   nextQuality,
@@ -2260,6 +2316,7 @@ export default {
       bootSplashText: '正在加载视频',
       bootSplashError: false,
       showModePicker: false,
+      showNetworkNotice: false,
       sponsorModalVisible: false,
       ptSubPage: '',
       icons: {
@@ -2564,7 +2621,7 @@ export default {
       return this.drawerOpen && !this.immersive;
     },
     holeVisible() {
-      if (this.sponsorModalVisible) return false;
+      if (this.sponsorModalVisible || this.showModePicker || this.showNetworkNotice) return false;
       if (this.curItem && this.curItem.isImages) return false;
       if (this.isPortraitMode && this.ptSubPage) return false;
       return !this.bootSplash && this.mode === 'play' && (this.play.state === 'playing' || this.play.state === 'paused' || this.play.state === 'ended');
@@ -2688,7 +2745,7 @@ export default {
       return this.msgDraft ? clipText(this.msgDraft, 22) : '点击输入私信内容…';
     },
     settingSubtitle() {
-      return '抖音 · 有道 ' + (this.deviceModelLabel || 'X6 Pro') + ' v2.1.0';
+      return '抖音 · 有道 ' + (this.deviceModelLabel || 'X6 Pro') + ' v2.2.0';
     },
     searchInputText() {
       return this.searchQuery ? clipText(this.searchQuery, 28) : '搜索视频、用户或感兴趣的内容';
@@ -2797,6 +2854,9 @@ export default {
     this._emojiMap = null;
     this._emojiLoadPromise = null;
     this._switchingOrientation = false;
+    this._mobileFeedPullCount = 0;
+    this._portraitSeenIds = [];
+    this._portraitSeenMap = {};
 
     registerAppLifecycle({
       onHide: () => this.onAppHide(),
@@ -2996,6 +3056,19 @@ export default {
 
       this.settings = await loadVideoSettings();
       this.searchHistory = await loadSearchHistory();
+      const savedMobDev = await loadMobileDevice();
+      if (savedMobDev) {
+        this.client.setMobileDevice(savedMobDev);
+      } else {
+        const freshMobDev = this.client.ensureMobileDevice();
+        await saveMobileDevice(freshMobDev);
+      }
+      const savedSeen = await loadPortraitSeen();
+      this._portraitSeenIds = savedSeen.slice();
+      this._portraitSeenMap = {};
+      for (let si = 0; si < this._portraitSeenIds.length; si++) {
+        this._portraitSeenMap[this._portraitSeenIds[si]] = true;
+      }
       const savedCookies = await loadCookies();
       if (savedCookies && Object.keys(savedCookies).length > 0) {
         this.client.loadCookies(savedCookies);
@@ -3021,7 +3094,16 @@ export default {
       if (shouldShowModePicker(this.settings)) {
         this.bootSplash = false;
         this.bootSplashError = false;
+        this.showNetworkNotice = false;
         this.showModePicker = true;
+        return;
+      }
+
+      if (shouldShowNetworkNotice(this.settings)) {
+        this.bootSplash = false;
+        this.bootSplashError = false;
+        this.showModePicker = false;
+        this.showNetworkNotice = true;
         return;
       }
 
@@ -3029,15 +3111,46 @@ export default {
     },
 
     async onPickUiMode(mode) {
-      const next = mode === 'portrait' ? 'portrait' : 'landscape';
-      this.settings = Object.assign({}, this.settings, { uiMode: next, uiModeChosen: true });
-      await saveVideoSettings(this.settings);
-      this.showModePicker = false;
-      this.ptSubPage = '';
-      this.drawerOpen = false;
-      this.drawerClosing = false;
-      this.immersive = false;
-      await this.startInitialFeedBoot();
+      if (this._pickingMode) return;
+      this._pickingMode = true;
+      try {
+        const next = mode === 'portrait' ? 'portrait' : 'landscape';
+        this.settings = Object.assign({}, this.settings, {
+          uiMode: next,
+          uiModeChosen: true,
+          modePickerVersion: MODE_PICKER_VERSION
+        });
+        await saveVideoSettings(this.settings);
+        this.showModePicker = false;
+        this.ptSubPage = '';
+        this.drawerOpen = false;
+        this.drawerClosing = false;
+        this.immersive = false;
+        if (shouldShowNetworkNotice(this.settings)) {
+          this.bootSplash = false;
+          this.bootSplashError = false;
+          this.showNetworkNotice = true;
+          return;
+        }
+        await this.startInitialFeedBoot();
+      } finally {
+        this._pickingMode = false;
+      }
+    },
+
+    async onDismissNetworkNotice() {
+      if (this._dismissingNotice) return;
+      this._dismissingNotice = true;
+      try {
+        this.settings = Object.assign({}, this.settings, {
+          networkNoticeVersion: NETWORK_NOTICE_VERSION
+        });
+        await saveVideoSettings(this.settings);
+        this.showNetworkNotice = false;
+        await this.startInitialFeedBoot();
+      } finally {
+        this._dismissingNotice = false;
+      }
     },
 
     async startInitialFeedBoot() {
@@ -3244,6 +3357,31 @@ export default {
       }
     },
 
+    rememberPortraitSeen(items) {
+      if (!Array.isArray(items) || items.length === 0) return;
+      if (!this._portraitSeenIds) this._portraitSeenIds = [];
+      if (!this._portraitSeenMap) this._portraitSeenMap = {};
+      let changed = false;
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        const id = it && it.id ? String(it.id) : '';
+        if (!id || this._portraitSeenMap[id]) continue;
+        this._portraitSeenMap[id] = true;
+        this._portraitSeenIds.push(id);
+        changed = true;
+      }
+      if (!changed) return;
+      if (this._portraitSeenIds.length > 200) {
+        this._portraitSeenIds = this._portraitSeenIds.slice(-200);
+        const nextMap = {};
+        for (let i = 0; i < this._portraitSeenIds.length; i++) {
+          nextMap[this._portraitSeenIds[i]] = true;
+        }
+        this._portraitSeenMap = nextMap;
+      }
+      savePortraitSeen(this._portraitSeenIds);
+    },
+
     /* ---------------- FEED (推荐: tab/feed or mobile /aweme/v1/feed/) ---------------- */
     async loadFeed(reset) {
       if (this.feedLoading) return;
@@ -3261,20 +3399,57 @@ export default {
           const portraitOnly = this.settings.portraitFilter === 'portrait_only';
           const collected = [];
           const seenMob = {};
-          const maxBatches = reset ? 3 : 1;
+          const existingIds = {};
+          if (!reset) {
+            for (let i = 0; i < this.feedItems.length; i++) {
+              const fid = this.feedItems[i] && this.feedItems[i].id ? String(this.feedItems[i].id) : '';
+              if (fid) {
+                existingIds[fid] = true;
+                seenMob[fid] = true;
+              }
+            }
+          }
+          const histMap = this._portraitSeenMap || {};
+          const histKeys = Object.keys(histMap);
+          for (let i = 0; i < histKeys.length; i++) {
+            seenMob[histKeys[i]] = true;
+          }
+          const fallbackPool = [];
+          const fallbackSeen = {};
+          const maxBatches = 3;
+          const targetCount = reset ? 5 : 4;
           for (let b = 0; b < maxBatches; b++) {
             const curCursor = (reset && b === 0) ? 0 : this.mobileFeedCursor;
+            let pullType = 2;
+            let isColdStart = 0;
+            if (reset && b === 0) {
+              if (!this._mobileFeedPullCount) {
+                pullType = 0;
+                isColdStart = 1;
+              } else {
+                pullType = 1;
+                isColdStart = 0;
+              }
+            }
+            const cachedItemNum = (reset ? 0 : this.feedItems.length) + collected.length;
             const res = await this.client.getMobileFeed({
               count: 6,
               maxCursor: curCursor,
-              pullType: (reset && b === 0) ? 0 : 2
+              pullType: pullType,
+              isColdStart: isColdStart,
+              cachedItemNum: cachedItemNum
             });
+            this._mobileFeedPullCount = (this._mobileFeedPullCount || 0) + 1;
             const rawList = (res && Array.isArray(res.aweme_list)) ? res.aweme_list : [];
             const batchNorm = [];
             for (let i = 0; i < rawList.length; i++) {
               const item = normalizeAweme(rawList[i]);
-              if (item && !seenMob[item.id]) {
+              if (!item || !item.id) continue;
+              if (!seenMob[item.id]) {
                 batchNorm.push(item);
+              } else if (!existingIds[item.id] && !fallbackSeen[item.id]) {
+                fallbackSeen[item.id] = true;
+                fallbackPool.push(item);
               }
             }
             const filtered = portraitOnly
@@ -3289,26 +3464,35 @@ export default {
               }
             }
             this.mobileFeedCursor = Number(res && res.max_cursor) || 0;
-            if (!reset || collected.length >= 5 || rawList.length === 0) break;
+            if (collected.length >= targetCount || rawList.length === 0) break;
+          }
+
+          let finalItems = collected;
+          if (finalItems.length === 0 && fallbackPool.length > 0) {
+            const fbFiltered = portraitOnly
+              ? fallbackPool.filter(function (it) { return it.isPortrait || it.isImages; })
+              : fallbackPool;
+            finalItems = fbFiltered.length > 0 ? fbFiltered : fallbackPool;
           }
 
           if (reset) {
-            this.feedItems = collected;
+            this.feedItems = finalItems;
           } else {
             const seen = {};
             const merged = this.feedItems.slice();
             for (let i = 0; i < merged.length; i++) seen[merged[i].id] = true;
-            for (let i = 0; i < collected.length; i++) {
-              if (!seen[collected[i].id]) {
-                merged.push(collected[i]);
-                seen[collected[i].id] = true;
+            for (let i = 0; i < finalItems.length; i++) {
+              if (!seen[finalItems[i].id]) {
+                merged.push(finalItems[i]);
+                seen[finalItems[i].id] = true;
               }
             }
             this.feedItems = merged;
           }
+          this.rememberPortraitSeen(finalItems);
           this.feedStatusText = this.feedItems.length > 0 ? ('共 ' + this.feedItems.length + ' 条') : '暂无内容';
           saveCookiesDebounced(this.client.exportCookies());
-          logWarn('[douyin] mobile/feed ok count=' + collected.length + ' total=' + this.feedItems.length);
+          logWarn('[douyin] mobile/feed ok count=' + finalItems.length + ' total=' + this.feedItems.length);
           return;
         }
 

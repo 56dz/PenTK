@@ -350,12 +350,44 @@ function safeJsonParse(text) {
   }
 }
 
+function randomDigits(count) {
+  let out = '';
+  for (let i = 0; i < count; i++) {
+    out += String(Math.floor(Math.random() * 10));
+  }
+  return out;
+}
+
+function normalizeMobileDevice(dev) {
+  if (!dev || typeof dev !== 'object') return null;
+  const deviceId = typeof dev.deviceId === 'string' ? dev.deviceId.trim() : '';
+  const iid = typeof dev.iid === 'string' ? dev.iid.trim() : '';
+  const openudid = typeof dev.openudid === 'string' ? dev.openudid.trim().toLowerCase() : '';
+  if (!/^\d{10,25}$/.test(deviceId)) return null;
+  if (!/^\d{10,25}$/.test(iid)) return null;
+  if (!/^[0-9a-f]{8,32}$/.test(openudid)) return null;
+  return {
+    deviceId: deviceId,
+    iid: iid,
+    openudid: openudid
+  };
+}
+
+export function generateMobileDeviceIdentity() {
+  return {
+    deviceId: '73' + randomDigits(17),
+    iid: '41' + randomDigits(17),
+    openudid: randomHex(8)
+  };
+}
+
 export class DouyinClient {
   constructor(options) {
     const o = options || {};
     this.ua = o.userAgent || UA_DEFAULT;
     this.jar = o.cookies instanceof CookieJar ? o.cookies : new CookieJar(o.cookies || {});
     this.common = Object.assign({}, BASE_COMMON, o.commonOverrides || {});
+    this.mobileDevice = normalizeMobileDevice(o.mobileDevice);
     this.verifyPortrait = '';
     this.bizTraceId = '';
     this.webid = this.jar.get('webid') || '';
@@ -364,6 +396,28 @@ export class DouyinClient {
     this.lastRiskData = null;
     this.bootstrapped = false;
     this._emojiListCache = null;
+  }
+
+  setMobileDevice(dev) {
+    const norm = normalizeMobileDevice(dev);
+    if (norm) this.mobileDevice = norm;
+    return this.mobileDevice;
+  }
+
+  ensureMobileDevice() {
+    if (!this.mobileDevice) {
+      this.mobileDevice = generateMobileDeviceIdentity();
+    }
+    return this.mobileDevice;
+  }
+
+  exportMobileDevice() {
+    const dev = this.ensureMobileDevice();
+    return {
+      deviceId: dev.deviceId,
+      iid: dev.iid,
+      openudid: dev.openudid
+    };
   }
 
   loadCookies(cookies) {
@@ -1071,21 +1125,29 @@ export class DouyinClient {
 
   async getMobileFeed(opts) {
     const o = opts || {};
+    const dev = this.ensureMobileDevice();
     const maxCursor = o.maxCursor || 0;
     const pullType = o.pullType !== undefined ? o.pullType : (maxCursor ? 2 : 0);
+    const isColdStart = o.isColdStart !== undefined ? (o.isColdStart ? 1 : 0) : (pullType === 0 ? 1 : 0);
+    const cachedItemNum = Math.max(0, Math.floor(Number(o.cachedItemNum) || 0));
     const params = {
       type: 0,
       max_cursor: maxCursor,
       min_cursor: -1,
       count: o.count || 6,
       pull_type: pullType,
+      cached_item_num: cachedItemNum,
+      is_cold_start: isColdStart,
       aid: 1128,
       version_code: 310600,
       device_platform: 'android',
       os_version: 13,
       resolution: '1080*2400',
       dpi: 420,
-      feed_style: 0
+      feed_style: 0,
+      device_id: o.deviceId || dev.deviceId,
+      iid: o.iid || dev.iid,
+      openudid: o.openudid || dev.openudid
     };
     const qs = serializeQuery(params);
     const headers = {

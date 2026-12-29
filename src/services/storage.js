@@ -8,7 +8,9 @@ export const KEYS = {
   session: 'dy_session',
   settings: 'dy_settings',
   history: 'dy_history',
-  searchHistory: 'dy_search_history'
+  searchHistory: 'dy_search_history',
+  mobileDevice: 'dy_mobile_device',
+  portraitSeen: 'dy_portrait_seen'
 };
 
 function getSetPair(key) {
@@ -183,4 +185,58 @@ export async function loadSearchHistory() {
 export function saveSearchHistory(list) {
   const arr = Array.isArray(list) ? list.filter(function (s) { return typeof s === 'string' && s.trim(); }).slice(0, 12) : [];
   return setJson(KEYS.searchHistory, arr);
+}
+
+const PORTRAIT_SEEN_LIMIT = 200;
+
+function validateMobileDevice(dev) {
+  if (!dev || typeof dev !== 'object') return null;
+  const deviceId = typeof dev.deviceId === 'string' ? dev.deviceId.trim() : '';
+  const iid = typeof dev.iid === 'string' ? dev.iid.trim() : '';
+  const openudid = typeof dev.openudid === 'string' ? dev.openudid.trim().toLowerCase() : '';
+  if (!/^\d{10,25}$/.test(deviceId)) return null;
+  if (!/^\d{10,25}$/.test(iid)) return null;
+  if (!/^[0-9a-f]{8,32}$/.test(openudid)) return null;
+  return {
+    deviceId: deviceId,
+    iid: iid,
+    openudid: openudid
+  };
+}
+
+function normalizePortraitSeenIds(ids) {
+  if (!Array.isArray(ids) || ids.length === 0) return [];
+  const seen = {};
+  const rev = [];
+  for (let i = ids.length - 1; i >= 0; i--) {
+    const raw = ids[i];
+    if (typeof raw !== 'string') continue;
+    const id = raw.trim();
+    if (!id || seen[id]) continue;
+    seen[id] = true;
+    rev.push(id);
+    if (rev.length >= PORTRAIT_SEEN_LIMIT) break;
+  }
+  rev.reverse();
+  return rev;
+}
+
+export async function loadMobileDevice() {
+  const data = await getJson(KEYS.mobileDevice, null);
+  return validateMobileDevice(data);
+}
+
+export function saveMobileDevice(dev) {
+  const clean = validateMobileDevice(dev);
+  if (!clean) return Promise.resolve();
+  return setJson(KEYS.mobileDevice, clean);
+}
+
+export async function loadPortraitSeen() {
+  const list = await getJson(KEYS.portraitSeen, []);
+  return normalizePortraitSeenIds(list);
+}
+
+export function savePortraitSeen(ids) {
+  return setJson(KEYS.portraitSeen, normalizePortraitSeenIds(ids));
 }

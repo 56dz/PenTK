@@ -1038,8 +1038,16 @@ async function main() {
   });
 
   await test('portrait feed: getMobileFeed forwards session cookies, falls back to snssdk, and isolates CookieJar', async () => {
-    const { DouyinClient } = await import('../src/services/douyin/client.js');
+    const { DouyinClient, generateMobileDeviceIdentity } = await import('../src/services/douyin/client.js');
     const { setHttpTransport } = await import('../src/services/douyin/http.js');
+
+    const g1 = generateMobileDeviceIdentity();
+    const g2 = generateMobileDeviceIdentity();
+    assert.match(g1.deviceId, /^73\d{17}$/);
+    assert.match(g1.iid, /^41\d{17}$/);
+    assert.match(g1.openudid, /^[0-9a-f]{16}$/);
+    assert.notEqual(g1.deviceId, g2.deviceId);
+    assert.notEqual(g1.iid, g2.iid);
 
     const calls = [];
     setHttpTransport(async (req) => {
@@ -1053,7 +1061,7 @@ async function main() {
         setCookies: ['poison2=1; Domain=.douyin.com'],
         body: JSON.stringify({
           status_code: 0,
-          max_cursor: 123456,
+          max_cursor: 0,
           aweme_list: [{ aweme_id: '9001' }]
         }),
         buf: null
@@ -1062,7 +1070,7 @@ async function main() {
 
     try {
       const c = new DouyinClient({ cookies: { sessionid: 'sid_mob', ttwid: 'tt_mob' } });
-      const res = await c.getMobileFeed({ count: 6, maxCursor: 0 });
+      const res = await c.getMobileFeed({ count: 6, maxCursor: 0, pullType: 0, cachedItemNum: 0 });
       assert.equal(res.status_code, 0);
       assert.equal(res.aweme_list.length, 1);
       assert.equal(calls.length, 2, 'fell back from amemv to snssdk');
@@ -1072,9 +1080,69 @@ async function main() {
       assert.ok(calls[1].headers.Cookie.includes('sessionid=sid_mob'));
       assert.equal(c.jar.get('poison'), undefined, 'amemv set-cookie must not pollute douyin jar');
       assert.equal(c.jar.get('poison2'), undefined, 'snssdk set-cookie must not pollute douyin jar');
+
+      const dev1 = c.exportMobileDevice();
+      const q0 = new URL(calls[0].url).searchParams;
+      const q1 = new URL(calls[1].url).searchParams;
+      for (const q of [q0, q1]) {
+        assert.equal(q.get('device_id'), dev1.deviceId);
+        assert.equal(q.get('iid'), dev1.iid);
+        assert.equal(q.get('openudid'), dev1.openudid);
+        assert.equal(q.get('pull_type'), '0');
+        assert.equal(q.get('is_cold_start'), '1');
+        assert.equal(q.get('cached_item_num'), '0');
+      }
+
+      // logout() must keep mobileDevice intact; subsequent pull reuses same identity
+      c.logout();
+      assert.deepEqual(c.exportMobileDevice(), dev1);
+      await c.getMobileFeed({ count: 6, maxCursor: 0, pullType: 2, cachedItemNum: 6 });
+      const q2 = new URL(calls[2].url).searchParams;
+      assert.equal(q2.get('device_id'), dev1.deviceId);
+      assert.equal(q2.get('iid'), dev1.iid);
+      assert.equal(q2.get('openudid'), dev1.openudid);
+      assert.equal(q2.get('pull_type'), '2');
+      assert.equal(q2.get('is_cold_start'), '0');
+      assert.equal(q2.get('cached_item_num'), '6');
+
+      // setMobileDevice rejects invalid payloads and accepts valid ones
+      c.setMobileDevice({ deviceId: 'bad', iid: '123', openudid: 'xyz' });
+      assert.deepEqual(c.exportMobileDevice(), dev1);
+      const customDev = { deviceId: '7312345678901234567', iid: '4112345678901234567', openudid: 'abcdef0123456789' };
+      assert.deepEqual(c.setMobileDevice(customDev), customDev);
+      assert.deepEqual(c.exportMobileDevice(), customDev);
     } finally {
       setHttpTransport(null);
     }
+  });
+
+  await test('storage: mobileDevice validation/round-trip and portraitSeen dedup + 200 cap', async () => {
+    const st = await import('../src/services/storage.js');
+    assert.equal(st.KEYS.mobileDevice, 'dy_mobile_device');
+    assert.equal(st.KEYS.portraitSeen, 'dy_portrait_seen');
+
+    assert.equal(await st.loadMobileDevice(), null);
+    await st.saveMobileDevice({ deviceId: '123', iid: '456', openudid: 'zzz' });
+    assert.equal(await st.loadMobileDevice(), null);
+
+    const validDev = {
+      deviceId: '7300112233445566778',
+      iid: '4100112233445566778',
+      openudid: '0123456789abcdef'
+    };
+    await st.saveMobileDevice(validDev);
+    assert.deepEqual(await st.loadMobileDevice(), validDev);
+
+    const rawSeen = [];
+    for (let i = 1; i <= 250; i++) rawSeen.push('id_' + i);
+    rawSeen.push('id_200'); // duplicate should stay only at tail
+    rawSeen.push('', '   ', null, 999);
+    await st.savePortraitSeen(rawSeen);
+    const loadedSeen = await st.loadPortraitSeen();
+    assert.equal(loadedSeen.length, 200);
+    assert.equal(loadedSeen[loadedSeen.length - 1], 'id_200');
+    assert.equal(loadedSeen.filter((x) => x === 'id_200').length, 1);
+    assert.equal(loadedSeen[0], 'id_51');
   });
 
   await test('portrait media: play_addr_h264 priority, pickVideoGear H.264-first, aweme_type 68 photo posts, and ad/live filter', async () => {
@@ -1177,6 +1245,32 @@ async function main() {
     }
 
     assert.equal(vs.shouldShowModePicker(vs.DEFAULT_VIDEO_SETTINGS), true);
+    assert.equal(vs.shouldShowModePicker({ uiModeChosen: true }), true, 'upgraded user without modePickerVersion must see picker once');
+    assert.equal(vs.shouldShowModePicker({ uiModeChosen: true, modePickerVersion: '2.0.0' }), true, 'older version user must see picker once');
+    assert.equal(vs.shouldShowModePicker({ uiModeChosen: true, modePickerVersion: vs.MODE_PICKER_VERSION }), false, 'user on current version must not see picker again');
+    assert.equal(vs.shouldShowModePicker({ uiModeChosen: false, modePickerVersion: vs.MODE_PICKER_VERSION }), true);
+    assert.equal(vs.shouldShowNetworkNotice(vs.DEFAULT_VIDEO_SETTINGS), true);
+    assert.equal(vs.shouldShowNetworkNotice({ networkNoticeVersion: '2.0.0' }), true);
+    assert.equal(vs.shouldShowNetworkNotice({ networkNoticeVersion: vs.NETWORK_NOTICE_VERSION }), false);
+
+    // normalizeVideoSettings preserves versioned notice flags and defaults missing ones to ''
+    const upgraded = vs.normalizeVideoSettings({ uiMode: 'portrait', uiModeChosen: true, quality: '1080p' });
+    assert.equal(upgraded.uiMode, 'portrait');
+    assert.equal(upgraded.uiModeChosen, true);
+    assert.equal(upgraded.quality, '1080p');
+    assert.equal(upgraded.modePickerVersion, '');
+    assert.equal(upgraded.networkNoticeVersion, '');
+    const seen = vs.normalizeVideoSettings({
+      uiMode: 'landscape',
+      uiModeChosen: true,
+      modePickerVersion: vs.MODE_PICKER_VERSION,
+      networkNoticeVersion: vs.NETWORK_NOTICE_VERSION
+    });
+    assert.equal(seen.modePickerVersion, vs.MODE_PICKER_VERSION);
+    assert.equal(seen.networkNoticeVersion, vs.NETWORK_NOTICE_VERSION);
+    assert.equal(vs.MODE_PICKER_VERSION, JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version);
+    assert.equal(vs.NETWORK_NOTICE_VERSION, JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version);
+
     assert.equal(vs.isPortraitUi({ uiMode: 'portrait' }), true);
     assert.equal(vs.isPortraitUi({ uiMode: 'landscape' }), false);
     assert.equal(vs.nextUiMode('landscape'), 'portrait');
@@ -1213,11 +1307,20 @@ async function main() {
     const vue = fs.readFileSync(path.join(ROOT, 'src/pages/index/index.vue'), 'utf8');
     const less = fs.readFileSync(path.join(ROOT, 'src/styles/base.less'), 'utf8');
     const used = new Set();
-    for (const m of vue.matchAll(/\bdy-(?:picker|pt|cmt|state)-[a-z0-9-]+\b/g)) used.add(m[0]);
+    for (const m of vue.matchAll(/\bdy-(?:picker|notice|pt|cmt|state)-[a-z0-9-]+\b/g)) used.add(m[0]);
     const defined = new Set();
-    for (const m of less.matchAll(/\.(dy-(?:picker|pt|cmt|state)-[a-z0-9-]+)\b/g)) defined.add(m[1]);
+    for (const m of less.matchAll(/\.(dy-(?:picker|notice|pt|cmt|state)-[a-z0-9-]+)\b/g)) defined.add(m[1]);
     const missing = [...used].filter((c) => !defined.has(c));
     assert.deepEqual(missing, [], `missing classes in base.less: ${missing.join(', ')}`);
+
+    // Verify startup modal copy, holeVisible guard, and sequential one-time flow
+    assert.ok(vue.indexOf("onPickUiMode('landscape')") < vue.indexOf("onPickUiMode('portrait')"), 'landscape option should be shown first as recommended');
+    assert.ok(vue.includes('竖屏无个性化推荐，是无法解决的底层问题'), 'portrait limitation notice must be explicit');
+    assert.ok(vue.includes('PenXray'), 'network notice must recommend PenXray');
+    assert.ok(vue.includes('封禁或限速抖音'), 'network notice must mention school network blocking/throttling');
+    assert.ok(vue.includes('if (this.sponsorModalVisible || this.showModePicker || this.showNetworkNotice) return false;'), 'holeVisible must stay false during startup modals');
+    assert.ok(vue.includes('shouldShowNetworkNotice(this.settings)'), 'initApp and onPickUiMode must check shouldShowNetworkNotice');
+    assert.ok(vue.includes('onDismissNetworkNotice'), 'network notice must have dismiss handler');
   });
 
   await test('comments: buildEmojiMap, parseCommentTokens, sticker & photo attachments, and cacheRemoteImage', async () => {

@@ -1,6 +1,9 @@
 // Playback & UX preferences for PenDouyin.
 import { getJson, setJson, KEYS } from './storage.js';
 
+export const MODE_PICKER_VERSION = '2.2.0';
+export const NETWORK_NOTICE_VERSION = '2.2.0';
+
 export const DEFAULT_VIDEO_SETTINGS = {
   quality: '720p',            // '540p' | '720p' | '1080p'
   autoPlayNext: true,         // Douyin-style auto-advance on video end
@@ -8,7 +11,9 @@ export const DEFAULT_VIDEO_SETTINGS = {
   fpsCap: 0,                  // 0 (unlimited) | 30 | 60
   uiMode: 'landscape',        // 'landscape' | 'portrait'
   uiModeChosen: false,        // false triggers first-run orientation picker modal
-  portraitFilter: 'portrait_only' // 'portrait_only' | 'all'
+  portraitFilter: 'portrait_only', // 'portrait_only' | 'all'
+  modePickerVersion: '',      // version string when user last completed mode picker
+  networkNoticeVersion: ''    // version string when user last dismissed network notice
 };
 
 export function normalizeUiMode(v) {
@@ -30,7 +35,9 @@ export function normalizeVideoSettings(raw) {
     fpsCap: fps,
     uiMode: normalizeUiMode(o.uiMode),
     uiModeChosen: o.uiModeChosen === true,
-    portraitFilter: normalizePortraitFilter(o.portraitFilter)
+    portraitFilter: normalizePortraitFilter(o.portraitFilter),
+    modePickerVersion: typeof o.modePickerVersion === 'string' ? o.modePickerVersion : '',
+    networkNoticeVersion: typeof o.networkNoticeVersion === 'string' ? o.networkNoticeVersion : ''
   };
 }
 
@@ -52,7 +59,11 @@ export function isPortraitUi(s) {
 }
 
 export function shouldShowModePicker(s) {
-  return !(s && s.uiModeChosen === true);
+  return !(s && s.uiModeChosen === true && s.modePickerVersion === MODE_PICKER_VERSION);
+}
+
+export function shouldShowNetworkNotice(s) {
+  return !(s && s.networkNoticeVersion === NETWORK_NOTICE_VERSION);
 }
 
 export function nextUiMode(cur) {
