@@ -56,7 +56,7 @@ $p2args = $common + @('-I', "$base\native\csrc") + $p2src + @(
 & uv @p2args
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-foreach ($sub in @('arm64', 'arm64-y01_1', 'arm64-y01', 'arm64-y02_1', 'arm64-y02')) {
+foreach ($sub in @('arm64', 'arm64-y01_1', 'arm64-y01', 'arm64-y02_1', 'arm64-y02', 'arm64-y07_1', 'arm64-y07', 'y07')) {
   $dstDir = Join-Path "$base\libs" $sub
   New-Item -ItemType Directory -Force -Path $dstDir | Out-Null
   foreach ($so in @('libjsapi_dyhttp.so', 'libjsapi_player2.so')) {

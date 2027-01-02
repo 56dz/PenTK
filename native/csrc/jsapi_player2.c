@@ -502,10 +502,11 @@ static JSValue js_set_rect(JSContext *ctx, JSValueConst this_val, int argc, JSVa
     if (y < -32768) y = -32768; if (y > 32767) y = 32767;
     if (w < 0) w = 0; if (w > 65535) w = 65535;
     if (h < 0) h = 0; if (h > 65535) h = 65535;
-    packed = (int64_t)((uint32_t)(uint16_t)(int16_t)x)
-           | ((int64_t)((uint32_t)(uint16_t)(int16_t)y) << 16)
-           | ((int64_t)((uint32_t)(uint16_t)w) << 32)
-           | ((int64_t)((uint32_t)(uint16_t)h) << 48);
+    packed = (int64_t)(
+               ((uint64_t)(uint16_t)(int16_t)x)
+             | ((uint64_t)(uint16_t)(int16_t)y << 16)
+             | ((uint64_t)(uint16_t)w << 32)
+             | ((uint64_t)(uint16_t)h << 48));
     if (pb2_session_cmd(PB2_CMD_SET_RECT, packed, NULL) != 0) {
         return mk_fail(ctx, "PLAYER_BUSY", "queue full");
     }
@@ -528,10 +529,11 @@ static JSValue js_set_zoom(JSContext *ctx, JSValueConst this_val, int argc, JSVa
     if (y < -32768) y = -32768; if (y > 32767) y = 32767;
     if (w < 0) w = 0; if (w > 65535) w = 65535;
     if (h < 0) h = 0; if (h > 65535) h = 65535;
-    packed = (int64_t)((uint32_t)(uint16_t)(int16_t)x)
-           | ((int64_t)((uint32_t)(uint16_t)(int16_t)y) << 16)
-           | ((int64_t)((uint32_t)(uint16_t)w) << 32)
-           | ((int64_t)((uint32_t)(uint16_t)h) << 48);
+    packed = (int64_t)(
+               ((uint64_t)(uint16_t)(int16_t)x)
+             | ((uint64_t)(uint16_t)(int16_t)y << 16)
+             | ((uint64_t)(uint16_t)w << 32)
+             | ((uint64_t)(uint16_t)h << 48));
     if (pb2_session_cmd(PB2_CMD_ZOOM, packed, NULL) != 0) {
         return mk_fail(ctx, "PLAYER_BUSY", "queue full");
     }
@@ -558,10 +560,11 @@ static JSValue js_set_zoom_view(JSContext *ctx, JSValueConst this_val, int argc,
     }
     if (w > 65535) w = 65535;
     if (h > 65535) h = 65535;
-    packed = (int64_t)((uint32_t)(uint16_t)(int16_t)x)
-           | ((int64_t)((uint32_t)(uint16_t)(int16_t)y) << 16)
-           | ((int64_t)((uint32_t)(uint16_t)w) << 32)
-           | ((int64_t)((uint32_t)(uint16_t)h) << 48);
+    packed = (int64_t)(
+               ((uint64_t)(uint16_t)(int16_t)x)
+             | ((uint64_t)(uint16_t)(int16_t)y << 16)
+             | ((uint64_t)(uint16_t)w << 32)
+             | ((uint64_t)(uint16_t)h << 48));
     if (pb2_session_cmd(PB2_CMD_ZOOM_VIEW, packed, NULL) != 0) {
         return mk_fail(ctx, "PLAYER_BUSY", "queue full");
     }
@@ -639,6 +642,28 @@ static JSValue js_set_volume(JSContext *ctx, JSValueConst this_val, int argc, JS
         return mk_fail(ctx, "PLAYER_BUSY", "queue full");
     }
     return mk_ok(ctx);
+}
+
+/*
+ * setRate(rate)：即时切换播放倍率（非阻塞，无黑屏、无重建管线）。
+ * 参数校验 0.5..3.0，当前归一化为 1.0x (100) 或 2.0x (200)。
+ * 立即返回 { ok: true, rate }。
+ */
+static JSValue js_set_rate(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+    double rate = 1.0;
+    int q100;
+    int applied;
+    JSValue res;
+    (void)this_val;
+    if (argc < 1) return mk_fail(ctx, "PLAYER_BAD_ARG", "setRate(rate)");
+    if (JS_ToFloat64(ctx, &rate, argv[0]) != 0 || !(rate >= 0.5 && rate <= 3.0)) {
+        return mk_fail(ctx, "PLAYER_BAD_ARG", "rate must be in 0.5..3.0");
+    }
+    q100 = (rate >= 1.5) ? 200 : 100;
+    applied = pb2_session_set_rate(q100);
+    res = mk_ok(ctx);
+    mk_int(ctx, "rate", applied >= 150 ? 2 : 1, res);
+    return res;
 }
 
 /* installAmr removed per least-privilege audit */
@@ -753,6 +778,7 @@ static JSValue js_status(JSContext *ctx, JSValueConst this_val, int argc, JSValu
     mk_bool(ctx, "useWayland", pb2_session_use_wayland(), res);
     mk_bool(ctx, "ended", pb2_session_eos() == 1, res);
     mk_bool(ctx, "audioOnly", pb2_session_audio_only() == 1, res);
+    mk_int(ctx, "rate", pb2_session_get_rate_q100() >= 150 ? 2 : 1, res);
     /*
      * ==================== 【P1-8】兼容字段 ====================
      *
@@ -913,6 +939,11 @@ static void trim_ascii_tail(char *s) {
 
 static const char *match_hardware_label(const char *txt) {
     if (!txt || !txt[0]) return "";
+    if (hw_ci_strstr(txt, "SpaceX") || hw_ci_strstr(txt, "Space X") ||
+        hw_ci_strstr(txt, "YDPY07") || hw_ci_strstr(txt, "RK3562_Y07") ||
+        hw_ci_strstr(txt, "YDPX7-7") || hw_ci_strstr(txt, "Y07")) {
+        return "SpaceX";
+    }
     if (hw_ci_strstr(txt, "YDPX7 Pro") || hw_ci_strstr(txt, "YDPY02") ||
         hw_ci_strstr(txt, "RK3562_Y02") || hw_ci_strstr(txt, "Y02") ||
         hw_ci_strstr(txt, "X7 Pro")) {
@@ -928,6 +959,10 @@ static const char *match_hardware_label(const char *txt) {
     }
     if (hw_ci_strstr(txt, "Almond") || hw_ci_strstr(txt, "YDPP5")) {
         return "P5";
+    }
+    if (hw_ci_strstr(txt, "Cherry") || hw_ci_strstr(txt, "YDPX3s") ||
+        hw_ci_strstr(txt, "X3s")) {
+        return "X3s";
     }
     return "";
 }
@@ -1258,6 +1293,7 @@ static JSValue js_bt_status(JSContext *ctx, JSValueConst this_val, int argc, JSV
     X("info", js_info, 0) \
     X("setSound", js_set_sound, 1) \
     X("setVolume", js_set_volume, 1) \
+    X("setRate", js_set_rate, 1) \
     X("kmsProbe", js_kms_probe, 0) \
     X("logTail", js_log_tail, 1) \
     X("dmFeed", js_dm_feed, 1) \

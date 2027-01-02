@@ -511,6 +511,27 @@ def make_close(path, color=WHITE, size=48):
     finish(img, size, path)
 
 
+def make_emoji(path, color=DIM, filled=False, size=48):
+    """Crisp circular smiley face icon for DM emoji picker toggle."""
+    img = new_canvas(size)
+    d = ImageDraw.Draw(img)
+    W = size * SCALE
+    lw = int(round(SCALE * 2.6))
+    box = [W * 0.16, W * 0.16, W * 0.84, W * 0.84]
+    fg = DARK_BG if filled else color
+    if filled:
+        d.ellipse(box, fill=color)
+    else:
+        d.ellipse(box, outline=color, width=lw)
+    eye_r = W * 0.048
+    for ex in (0.385, 0.615):
+        cx, cy = W * ex, W * 0.42
+        d.ellipse([cx - eye_r, cy - eye_r, cx + eye_r, cy + eye_r], fill=fg)
+    smile_box = [W * 0.30, W * 0.33, W * 0.70, W * 0.69]
+    round_arc(d, smile_box, 26, 154, lw, fg)
+    finish(img, size, path)
+
+
 def make_dot(path, color=ROSE, size=24):
     img = new_canvas(size)
     d = ImageDraw.Draw(img)
@@ -561,6 +582,8 @@ def main():
     make_send(os.path.join(ICON_DIR, 'send.png'), WHITE)
     make_share(os.path.join(ICON_DIR, 'share.png'), WHITE)
     make_share(os.path.join(ICON_DIR, 'share_on.png'), ROSE)
+    make_emoji(os.path.join(ICON_DIR, 'emoji.png'), DIM, filled=False)
+    make_emoji(os.path.join(ICON_DIR, 'emoji_on.png'), ROSE, filled=True)
     print(f'Generated icons in {ICON_DIR}')
 
 

@@ -3,6 +3,25 @@
 
 let _onAppHide = null;
 let _onAppShow = null;
+let _setViewPort = null;
+let _lastViewPortW = 0;
+
+export function registerViewPortSetter(fn, initialWidth) {
+  _setViewPort = typeof fn === 'function' ? fn : null;
+  _lastViewPortW = Math.round(Number(initialWidth) || 0);
+}
+
+export function applyAppViewPort(width) {
+  const w = Math.round(Number(width) || 0);
+  if (!w || w === _lastViewPortW || !_setViewPort) return false;
+  _lastViewPortW = w;
+  try {
+    _setViewPort(w);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
 
 export function registerAppLifecycle(handlers) {
   const h = handlers || {};

@@ -2,7 +2,9 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,8 +40,8 @@ extern char **environ;
 #define PB2_MUTE_FILE "/tmp/pb2_mute"
 #define PB2_SOUND_FILE "/tmp/pb2_sound"
 
-static int g_mute_state = -1; /* -1 未计算, 0 有声, 1 静音 */
-static const char *g_mute_source = "default";
+static _Atomic int g_mute_state = -1; /* -1 未计算, 0 有声, 1 静音 */
+static _Atomic(const char *) g_mute_source = "default";
 
 /*
  * 关于 SIGCHLD：本文件**不再改写它**（见 pb2_run 里【P1-13】的注释）。
@@ -57,23 +59,25 @@ static int file_exists(const char *p) { return access(p, F_OK) == 0; }
  */
 int pb2_mute_reload(void) {
     const char *env = getenv("PB2_MUTE");
+    int st;
+    const char *src;
 
     if (file_exists(PB2_MUTE_FILE)) {
-        g_mute_state = 1;
-        g_mute_source = "file:" PB2_MUTE_FILE;
+        st = 1;
+        src = "file:" PB2_MUTE_FILE;
     } else if (file_exists(PB2_SOUND_FILE)) {
-        g_mute_state = 0;
-        g_mute_source = "file:" PB2_SOUND_FILE;
+        st = 0;
+        src = "file:" PB2_SOUND_FILE;
     } else if (env && env[0]) {
         if (env[0] == '1') {
-            g_mute_state = 1;
-            g_mute_source = "env:PB2_MUTE=1";
+            st = 1;
+            src = "env:PB2_MUTE=1";
         } else if (env[0] == '0') {
-            g_mute_state = 0;
-            g_mute_source = "env:PB2_MUTE=0";
+            st = 0;
+            src = "env:PB2_MUTE=0";
         } else {
-            g_mute_state = 1;
-            g_mute_source = "env:PB2_MUTE(unknown->mute)";
+            st = 1;
+            src = "env:PB2_MUTE(unknown->mute)";
         }
     } else {
         /* 默认有声（发布版语义）。
@@ -81,10 +85,12 @@ int pb2_mute_reload(void) {
          * 「播放时没声音，需要手动修改音量」，发布版必须默认有声。
          * 测试需要静音时：touch /tmp/pb2_mute（文件优先级最高）或设 PB2_MUTE=1。
          */
-        g_mute_state = 0;
-        g_mute_source = "default(unmuted)";
+        st = 0;
+        src = "default(unmuted)";
     }
-    return g_mute_state;
+    atomic_store_explicit(&g_mute_source, src, memory_order_release);
+    atomic_store_explicit(&g_mute_state, st, memory_order_release);
+    return st;
 }
 
 /*
@@ -94,18 +100,17 @@ int pb2_mute_reload(void) {
  * 与注释里宣称的行为不一致。
  */
 int pb2_mute_enabled(void) {
-    pb2_mute_reload();
-    return g_mute_state == 1;
+    return pb2_mute_reload() == 1;
 }
 
 const char *pb2_mute_reason(void) {
     pb2_mute_reload();
-    return g_mute_source;
+    return atomic_load_explicit(&g_mute_source, memory_order_acquire);
 }
 
 const char *pb2_mute_reason_cached(void) {
-    if (g_mute_state < 0) pb2_mute_reload();
-    return g_mute_source;
+    if (atomic_load_explicit(&g_mute_state, memory_order_acquire) < 0) pb2_mute_reload();
+    return atomic_load_explicit(&g_mute_source, memory_order_acquire);
 }
 
 /*
@@ -182,6 +187,9 @@ int pb2_run(char *const argv[], char *out, int out_cap, int timeout_ms) {
             pb2_logf("pb2_run: pipe() failed errno=%d (%s)", errno, strerror(errno));
             out = NULL;
             out_cap = 0;
+        } else {
+            fcntl(pipefd[0], F_SETFD, FD_CLOEXEC);
+            fcntl(pipefd[1], F_SETFD, FD_CLOEXEC);
         }
     }
 
@@ -661,6 +669,7 @@ static const char *find_board_audio_section(const char *json) {
         const char *sec_exact;
         const char *sec_fallback;
     } map[] = {
+        {"Y07",    "RK3562_Y07_V0",    "Y07"},
         {"Y02",    "RK3562_Y02_V0",    "Y02"},
         {"Orange", "RK3562_Orange_V0", "Orange"},
         {"Melon",  "RK3562_Melon_V0",  "Melon"},
@@ -1096,12 +1105,85 @@ static int bt_detect_via_bluez(char *out, int out_cap) {
     return -1;
 }
 
+static pthread_mutex_t g_bt_cache_mu = PTHREAD_MUTEX_INITIALIZER;
+static int g_bt_cache_valid = 0;
+static int g_bt_cache_conn = 0;
+static long long g_bt_cache_ms = 0;
+static char g_bt_cache_pcm[128] = "";
+static int g_bt_cache_probing = 0;
+static _Atomic int g_skip_bluealsa_aplay = 0;
+static _Atomic int g_bluealsa_empty_streak = 0;
+
+static void bt_cache_store(int connected, const char *pcm) {
+    pthread_mutex_lock(&g_bt_cache_mu);
+    g_bt_cache_valid = 1;
+    g_bt_cache_conn = connected ? 1 : 0;
+    g_bt_cache_ms = pb2_now_ms();
+    if (connected && pcm && pcm[0]) {
+        snprintf(g_bt_cache_pcm, sizeof(g_bt_cache_pcm), "%s", pcm);
+    } else {
+        g_bt_cache_pcm[0] = '\0';
+    }
+    pthread_mutex_unlock(&g_bt_cache_mu);
+}
+
+int pb2_bt_pcm_cached(char *out, int out_cap, long long max_age_ms, int *connected_out) {
+    int hit = 0;
+    int conn = 0;
+    long long now = pb2_now_ms();
+    if (out && out_cap > 0) out[0] = '\0';
+    pthread_mutex_lock(&g_bt_cache_mu);
+    if (g_bt_cache_valid && g_bt_cache_ms > 0 &&
+        (max_age_ms <= 0 || (now - g_bt_cache_ms) <= max_age_ms)) {
+        hit = 1;
+        conn = g_bt_cache_conn;
+        if (conn && out && out_cap > 0) {
+            snprintf(out, (size_t)out_cap, "%s", g_bt_cache_pcm);
+        }
+    }
+    pthread_mutex_unlock(&g_bt_cache_mu);
+    if (connected_out) *connected_out = conn;
+    return hit;
+}
+
+static void *bt_cache_refresh_thread(void *arg) {
+    char pcm[128];
+    (void)arg;
+    pcm[0] = '\0';
+    (void)pb2_bt_pcm_detect(pcm, (int)sizeof(pcm));
+    pthread_mutex_lock(&g_bt_cache_mu);
+    g_bt_cache_probing = 0;
+    pthread_mutex_unlock(&g_bt_cache_mu);
+    return NULL;
+}
+
+void pb2_bt_pcm_refresh_async(void) {
+    int launch = 0;
+    pthread_mutex_lock(&g_bt_cache_mu);
+    if (!g_bt_cache_probing) {
+        g_bt_cache_probing = 1;
+        launch = 1;
+    }
+    pthread_mutex_unlock(&g_bt_cache_mu);
+    if (launch) {
+        pthread_t th;
+        if (pthread_create(&th, NULL, bt_cache_refresh_thread, NULL) == 0) {
+            pthread_detach(th);
+        } else {
+            pthread_mutex_lock(&g_bt_cache_mu);
+            g_bt_cache_probing = 0;
+            pthread_mutex_unlock(&g_bt_cache_mu);
+        }
+    }
+}
+
 int pb2_bt_pcm_detect(char *out, int out_cap) {
     char *argv[3];
     char buf[4096];
     char masked[256];
     char *line;
     char *save = NULL;
+    int bluealsa_empty = 0;
 
     if (!out || out_cap <= 0) return -1;
     out[0] = '\0';
@@ -1109,53 +1191,83 @@ int pb2_bt_pcm_detect(char *out, int out_cap) {
     /* ① 首选 bluealsa-aplay -L（拿到的是完整 PCM 名，最省事）
      * 坑 4（X7 Pro 真机工单 #4）：bluealsa-aplay -L 在 X7 Pro 上不会崩溃，
      * 但会同时列出 PROFILE=sco（通话 8k/16k 单声道）和 PROFILE=a2dp，且 sco
-     * 常排在第一行！必须只接受 PROFILE=a2dp，跳过 sco。 */
-    argv[0] = (char *)PB2_BLUEALSA_APLAY;
-    argv[1] = (char *)"-L";
-    argv[2] = NULL;
-    buf[0] = '\0';
-    if (pb2_run(argv, buf, (int)sizeof(buf), 4000) >= 0) {
-        int saw_sco = 0;
-        for (line = strtok_r(buf, "\r\n", &save); line; line = strtok_r(NULL, "\r\n", &save)) {
-            char *p = strstr(line, "bluealsa:");
-            if (p) {
-                char *end = p;
-                char cand[256];
-                size_t len;
-                while (*end && *end != ' ' && *end != '\n' && *end != '\r' &&
-                       *end != '\t') {
-                    end++;
-                }
-                len = (size_t)(end - p);
-                if (len == 0 || len >= sizeof(cand) || (int)len >= out_cap) {
-                    continue;
-                }
-                memcpy(cand, p, len);
-                cand[len] = '\0';
-                if (!strstr(cand, "PROFILE=a2dp") && !strstr(cand, "PROFILE=A2DP")) {
-                    if (strstr(cand, "PROFILE=sco") || strstr(cand, "PROFILE=SCO")) {
-                        saw_sco = 1;
+     * 常排在第一行！必须只接受 PROFILE=a2dp，跳过 sco。
+     * 若本机缺少或首次异常/崩溃返回空输出，则置 g_skip_bluealsa_aplay=1 跳过。 */
+    if (!atomic_load_explicit(&g_skip_bluealsa_aplay, memory_order_relaxed)) {
+        if (access(PB2_BLUEALSA_APLAY, X_OK) != 0) {
+            atomic_store_explicit(&g_skip_bluealsa_aplay, 1, memory_order_relaxed);
+        } else {
+            int rc;
+            argv[0] = (char *)PB2_BLUEALSA_APLAY;
+            argv[1] = (char *)"-L";
+            argv[2] = NULL;
+            buf[0] = '\0';
+            rc = pb2_run(argv, buf, (int)sizeof(buf), 2500);
+            if (rc < 0) {
+                atomic_store_explicit(&g_skip_bluealsa_aplay, 1, memory_order_relaxed);
+                pb2_logf("bt: bluealsa-aplay -L failed (rc=%d) -> skip in future probes", rc);
+            } else if (buf[0] == '\0') {
+                bluealsa_empty = 1;
+            } else {
+                int saw_sco = 0;
+                atomic_store_explicit(&g_bluealsa_empty_streak, 0, memory_order_relaxed);
+                for (line = strtok_r(buf, "\r\n", &save); line; line = strtok_r(NULL, "\r\n", &save)) {
+                    char *p = strstr(line, "bluealsa:");
+                    if (p) {
+                        char *end = p;
+                        char cand[256];
+                        size_t len;
+                        while (*end && *end != ' ' && *end != '\n' && *end != '\r' &&
+                               *end != '\t') {
+                            end++;
+                        }
+                        len = (size_t)(end - p);
+                        if (len == 0 || len >= sizeof(cand) || (int)len >= out_cap) {
+                            continue;
+                        }
+                        memcpy(cand, p, len);
+                        cand[len] = '\0';
+                        if (!strstr(cand, "PROFILE=a2dp") && !strstr(cand, "PROFILE=A2DP")) {
+                            if (strstr(cand, "PROFILE=sco") || strstr(cand, "PROFILE=SCO")) {
+                                saw_sco = 1;
+                            }
+                            continue;
+                        }
+                        memcpy(out, cand, len + 1);
+                        bt_cache_store(1, out);
+                        redact_bt_pcm_log(out, masked, sizeof(masked));
+                        pb2_logf("bt: pcm via bluealsa-aplay -L -> %s", masked);
+                        return 0;
                     }
-                    continue;
                 }
-                memcpy(out, cand, len + 1);
-                redact_bt_pcm_log(out, masked, sizeof(masked));
-                pb2_logf("bt: pcm via bluealsa-aplay -L -> %s", masked);
-                return 0;
+                if (saw_sco) {
+                    pb2_logf("bt: bluealsa-aplay -L only listed SCO, fallback to bluetoothctl A2DP");
+                }
             }
-        }
-        if (saw_sco) {
-            pb2_logf("bt: bluealsa-aplay -L only listed SCO, fallback to bluetoothctl A2DP");
         }
     }
 
     /* ② 回退 BlueZ（本机 bluealsa-aplay -L 会崩，这是实际生效的路径） */
     if (bt_detect_via_bluez(out, out_cap) == 0) {
+        if (bluealsa_empty) {
+            /* bluealsa-aplay 输出为空但 bluetoothctl 找到了已连接 A2DP：确认前者会崩溃/不可用 */
+            atomic_store_explicit(&g_skip_bluealsa_aplay, 1, memory_order_relaxed);
+            pb2_logf("bt: bluealsa-aplay -L produced empty output while A2DP connected -> skip in future probes");
+        }
+        bt_cache_store(1, out);
         redact_bt_pcm_log(out, masked, sizeof(masked));
         pb2_logf("bt: pcm via bluetoothctl -> %s", masked);
         return 0;
     }
+    if (bluealsa_empty) {
+        int streak = atomic_fetch_add_explicit(&g_bluealsa_empty_streak, 1, memory_order_relaxed) + 1;
+        if (streak >= 2) {
+            atomic_store_explicit(&g_skip_bluealsa_aplay, 1, memory_order_relaxed);
+            pb2_logf("bt: bluealsa-aplay -L empty %d times -> skip in future probes", streak);
+        }
+    }
 
+    bt_cache_store(0, "");
     pb2_logf("bt: no connected A2DP sink, use default pcm (speaker)");
     return -1;
 }

@@ -350,6 +350,80 @@ function safeJsonParse(text) {
   }
 }
 
+function generateUuidV4() {
+  return randomHex(4) + '-' + randomHex(2) + '-4' + randomHex(2).slice(1) + '-a' + randomHex(2).slice(1) + '-' + randomHex(6);
+}
+
+function extractImCheckErrorDesc(checkMsg, extraInfo, sendStatus, checkCode) {
+  const candidates = [checkMsg, extraInfo];
+  for (let i = 0; i < candidates.length; i++) {
+    const raw = String(candidates[i] || '').trim();
+    if (!raw) continue;
+    if (raw.charAt(0) === '{') {
+      const parsed = safeJsonParse(raw);
+      if (parsed.ok && parsed.data && typeof parsed.data === 'object') {
+        const d = parsed.data;
+        const m = d.status_msg || d.tips || d.msg || d.message || d.prompt || d.check_message || '';
+        if (m && typeof m === 'string' && m.trim()) return m.trim();
+      }
+    } else {
+      return raw;
+    }
+  }
+  if (sendStatus === 1) return '不在该会话中，无法发送';
+  if (sendStatus === 2) return '会话状态校验未通过，请刷新重试';
+  if (sendStatus === 3) return '消息内容校验未通过';
+  if (sendStatus === 4) return '对方设置限制，暂无法发送';
+  if (sendStatus === 5) return '已被对方拉黑，无法发送';
+  if (checkCode) return '发送被风控或隐私限制 (' + checkCode + ')';
+  return '发送被对方隐私或风控限制';
+}
+
+function parseImSendResponse(res, clientMsgId) {
+  if (!res || !res.buf || res.buf.length === 0) {
+    return { ok: false, retryable: true, errorDesc: '发送返回空响应' };
+  }
+  const env = parseProto(res.buf);
+  const errCode = numField(env[3]);
+  if (errCode !== 0) {
+    return {
+      ok: false,
+      retryable: false,
+      errorCode: errCode,
+      errorDesc: strField(firstField(env, 4, '')) || ('IM 错误 ' + errCode)
+    };
+  }
+  const bodyWrap = firstField(env, 6);
+  if (!(bodyWrap instanceof Uint8Array)) {
+    return { ok: false, retryable: true, errorDesc: '服务端未返回发送结果' };
+  }
+  const cmdRaw = firstField(parseProto(bodyWrap), 100);
+  if (!(cmdRaw instanceof Uint8Array)) {
+    return { ok: false, retryable: true, errorDesc: '服务端未返回发送确认' };
+  }
+  const resp = parseProto(cmdRaw);
+  const serverMessageId = idField(resp[1]);
+  const extraInfo = strField(firstField(resp, 2, ''));
+  const sendStatus = numField(resp[3]);
+  const checkCode = numField(resp[5]);
+  const checkMsg = strField(firstField(resp, 6, ''));
+  const hasServerId = !!(serverMessageId && serverMessageId !== '0');
+  const statusRejected = (sendStatus !== 0 && sendStatus !== 1) || (sendStatus === 1 && !hasServerId);
+  if (checkCode !== 0 || statusRejected || !hasServerId) {
+    return {
+      ok: false,
+      retryable: false,
+      errorCode: checkCode || sendStatus || -1,
+      errorDesc: extractImCheckErrorDesc(checkMsg, extraInfo, sendStatus, checkCode)
+    };
+  }
+  return {
+    ok: true,
+    clientMsgId: clientMsgId,
+    serverMessageId: serverMessageId
+  };
+}
+
 function randomDigits(count) {
   let out = '';
   for (let i = 0; i < count; i++) {
@@ -1928,36 +2002,59 @@ export class DouyinClient {
     };
   }
 
-  async imGetIdentitySecurityToken() {
+  ensureImSendTokens() {
+    let fp = this.jar.get('s_v_web_id');
+    if (!fp) {
+      fp = generateSVWebId();
+      this.jar.set('s_v_web_id', fp);
+    }
+    let msToken = this.jar.get('msToken');
+    if (!msToken) {
+      msToken = generateMsToken();
+      this.jar.set('msToken', msToken);
+    }
+    return { fp: fp, msToken: msToken };
+  }
+
+  async imGetIdentitySecurityToken(opts) {
+    const o = opts || {};
     const path = '/passport/safe/get_identity_security_token/';
     this.initPassportState();
-    const q = {
-      passport_jssdk_version: '4.2.3',
-      passport_jssdk_type: 'lite',
-      is_from_ttaccountsdk: '1',
-      aid: APP_ID,
-      language: 'zh',
-      scene: 'web_im',
-      auto_retry_req: '0',
-      skip_verify: 'false',
-      identity_token_force_get_tag: '0',
-      biz_trace_id: randomHex(4),
-      id_token_version: '1.2.10',
-      msToken: this.jar.get('msToken') || ''
+    const tokens = this.ensureImSendTokens();
+    const fetchOnce = async (force) => {
+      const q = {
+        passport_jssdk_version: '4.2.3',
+        passport_jssdk_type: 'lite',
+        is_from_ttaccountsdk: '1',
+        aid: APP_ID,
+        language: 'zh',
+        scene: 'web_im',
+        auto_retry_req: force ? '1' : '0',
+        skip_verify: 'false',
+        identity_token_force_get_tag: force ? '1' : '0',
+        biz_trace_id: randomHex(4),
+        id_token_version: '1.2.10',
+        msToken: this.jar.get('msToken') || tokens.msToken
+      };
+      const qstr = buildSignedQuery(q, this.ua, { host: 'www.douyin.com' });
+      const res = await this.request('GET', 'https://www.douyin.com' + path + '?' + qstr, {
+        headers: {
+          'accept': 'application/json, text/javascript',
+          'x-tt-passport-csrf-token': this.jar.get('passport_csrf_token') || '',
+          'x-tt-passport-trace-id': this.bizTraceId
+        },
+        referer: 'https://www.douyin.com/chat?isPopup=1'
+      });
+      const p = safeJsonParse(res.body);
+      const j = p.ok ? p.data : {};
+      const d = (j && j.data) || {};
+      return { token: d.identity_security_token || '', deviceId: String(d.device_id || '') };
     };
-    const qstr = buildSignedQuery(q, this.ua, { host: 'www.douyin.com' });
-    const res = await this.request('GET', 'https://www.douyin.com' + path + '?' + qstr, {
-      headers: {
-        'accept': 'application/json, text/javascript',
-        'x-tt-passport-csrf-token': this.jar.get('passport_csrf_token') || '',
-        'x-tt-passport-trace-id': this.bizTraceId
-      },
-      referer: 'https://www.douyin.com/chat?isPopup=1'
-    });
-    const p = safeJsonParse(res.body);
-    const j = p.ok ? p.data : {};
-    const d = j.data || {};
-    return { token: d.identity_security_token || '', deviceId: String(d.device_id || '') };
+    let out = await fetchOnce(!!o.force);
+    if (!out.token && !o.force) {
+      out = await fetchOnce(true);
+    }
+    return out;
   }
 
   async imCreateSingleConversation(targetUid, selfUid, opts) {
@@ -2052,7 +2149,8 @@ export class DouyinClient {
       }
     };
     const content = JSON.stringify(contentObj);
-    const clientMsgId = randomHex(4) + '-' + randomHex(2) + '-4' + randomHex(2).slice(1) + '-a' + randomHex(2).slice(1) + '-' + randomHex(6);
+    const clientMsgId = generateUuidV4();
+    const tokens = this.ensureImSendTokens();
 
     const bodyParts = [
       pbStr(1, conversationId),
@@ -2076,8 +2174,9 @@ export class DouyinClient {
       identity_security_device_id: identity.deviceId,
       identity_security_aid: APP_ID
     });
-    const fp = this.jar.get('s_v_web_id') || '';
-    const qstr = buildSignedQuery({ msToken: this.jar.get('msToken') || '' }, this.ua, { host: 'www.douyin.com' }) +
+    const fp = this.jar.get('s_v_web_id') || tokens.fp;
+    const msToken = this.jar.get('msToken') || tokens.msToken;
+    const qstr = buildSignedQuery({ msToken: msToken }, this.ua, { host: 'www.douyin.com' }) +
       '&verifyFp=' + encodeURIComponent(fp) + '&fp=' + encodeURIComponent(fp);
     const res = await this.request('POST', 'https://imapi.douyin.com/v1/message/send?' + qstr, {
       bodyRaw: payload,
@@ -2090,30 +2189,15 @@ export class DouyinClient {
         'Referer': 'https://www.douyin.com/'
       }
     });
-    if (!res.buf || res.buf.length === 0) {
-      return { ok: false, errorDesc: '分享返回空响应' };
+    const parsed = parseImSendResponse(res, clientMsgId);
+    if (!parsed.ok) {
+      return {
+        ok: false,
+        errorCode: parsed.errorCode || 0,
+        errorDesc: parsed.errorDesc || '分享失败'
+      };
     }
-    const env = parseProto(res.buf);
-    const errCode = numField(env[3]);
-    if (errCode !== 0) {
-      return { ok: false, errorCode: errCode, errorDesc: strField(firstField(env, 4, '')) || ('IM 错误 ' + errCode) };
-    }
-    // Check inner SendMessageResponseBody status / check_code if present
-    const bodyWrap = firstField(env, 6);
-    let serverMessageId = '';
-    if (bodyWrap instanceof Uint8Array) {
-      const cmdRaw = firstField(parseProto(bodyWrap), 100);
-      if (cmdRaw instanceof Uint8Array) {
-        const resp = parseProto(cmdRaw);
-        serverMessageId = idField(resp[1]);
-        const sendStatus = numField(resp[3]);
-        const checkCode = numField(resp[5]);
-        const checkMsg = strField(firstField(resp, 6, ''));
-        if (sendStatus !== 0 && sendStatus !== 1 && checkCode !== 0) {
-          return { ok: false, errorCode: checkCode || sendStatus, errorDesc: checkMsg || '发送被对方隐私或风控限制' };
-        }
-      }
-    }
+    const serverMessageId = parsed.serverMessageId;
     // Best-effort share report (matches Douyin Web behavior)
     if (o.targetSecUid && conversationShortId && conversationShortId !== '0') {
       this.imShareReport([{
@@ -2240,58 +2324,221 @@ export class DouyinClient {
 
   async imSendTextMessage(opts) {
     const o = opts || {};
-    const identity = await this.imGetIdentitySecurityToken();
-    if (!identity.token) {
-      return { ok: false, errorDesc: '未获取安全令牌，请在手机抖音完成验证' };
+    const conversationId = String(o.conversationId || '').trim();
+    const text = String(o.text || '');
+    if (!conversationId) {
+      return { ok: false, errorDesc: '缺少目标会话信息' };
     }
-    const content = JSON.stringify({ aweType: 700, type: 0, richTextInfos: [], text: String(o.text || '') });
-    const clientMsgId = randomHex(8) + '-' + randomHex(4);
-    const body = concatBytes([
-      pbStr(1, o.conversationId),
-      pbInt(2, o.conversationType || 1, true),
-      pbInt(3, String(o.conversationShortId || '0'), true),
-      pbStr(4, content),
-      pbInt(6, 7, true),
-      pbStr(7, o.ticket || ''),
-      pbStr(8, clientMsgId)
-    ]);
-    const payload = buildImEnvelope(100, 1, body, this.ua, {
-      identity_security_token: identity.token,
-      identity_security_device_id: identity.deviceId,
-      identity_security_aid: APP_ID
-    });
-    const fp = this.jar.get('s_v_web_id') || '';
-    const qstr = buildSignedQuery({ msToken: this.jar.get('msToken') || '' }, this.ua, { host: 'www.douyin.com' }) +
-      '&verifyFp=' + encodeURIComponent(fp) + '&fp=' + encodeURIComponent(fp);
-    const res = await this.request('POST', 'https://imapi.douyin.com/v1/message/send?' + qstr, {
-      bodyRaw: payload,
-      host: 'imapi.douyin.com',
-      binaryResp: true,
-      headers: {
-        'Content-Type': 'application/x-protobuf',
-        'Accept': 'application/x-protobuf',
-        'Origin': 'https://www.douyin.com',
-        'Referer': 'https://www.douyin.com/'
+    if (!text.trim()) {
+      return { ok: false, errorDesc: '消息内容不能为空' };
+    }
+    const conversationShortId = String(o.conversationShortId || '0');
+    const conversationType = Number(o.conversationType) || 1;
+    const ticket = String(o.ticket || '');
+    const inbox = o.inboxType !== undefined ? o.inboxType : 1;
+    const content = JSON.stringify({ aweType: 700, type: 0, richTextInfos: [], text: text });
+    const clientMsgId = generateUuidV4();
+
+    const doSend = async (forceToken) => {
+      const tokens = this.ensureImSendTokens();
+      const identity = await this.imGetIdentitySecurityToken({ force: forceToken });
+      if (!identity.token) {
+        return { ok: false, retryable: false, errorDesc: '未获取安全令牌，请在手机抖音完成验证' };
+      }
+      const bodyParts = [
+        pbStr(1, conversationId),
+        pbInt(2, conversationType, true),
+        pbInt(3, conversationShortId || '0', true),
+        pbStr(4, content),
+        pbMapEntry(5, 'im_sdk_client_send_msg_time', String(Date.now())),
+        pbInt(6, 7, true)
+      ];
+      if (ticket) bodyParts.push(pbStr(7, ticket));
+      bodyParts.push(pbStr(8, clientMsgId));
+      bodyParts.push(pbMapEntry(12, 's:send_ignore_ticket', 'true'));
+      bodyParts.push(pbMapEntry(12, 's:im_creator_chat_opt_exp', '0'));
+      bodyParts.push(pbMapEntry(12, 's:reverse_creator_im_ex', '0'));
+      bodyParts.push(pbMapEntry(12, 's:im_chat_priv_opt_exp', '1'));
+
+      const payload = buildImEnvelope(100, inbox, concatBytes(bodyParts), this.ua, {
+        'flow-tag': 'new',
+        identity_security_token: identity.token,
+        identity_security_device_id: identity.deviceId,
+        identity_security_aid: APP_ID
+      });
+      const fp = this.jar.get('s_v_web_id') || tokens.fp;
+      const msToken = this.jar.get('msToken') || tokens.msToken;
+      const qstr = buildSignedQuery({ msToken: msToken }, this.ua, { host: 'www.douyin.com' }) +
+        '&verifyFp=' + encodeURIComponent(fp) + '&fp=' + encodeURIComponent(fp);
+      const res = await this.request('POST', 'https://imapi.douyin.com/v1/message/send?' + qstr, {
+        bodyRaw: payload,
+        host: 'imapi.douyin.com',
+        binaryResp: true,
+        headers: {
+          'Content-Type': 'application/x-protobuf',
+          'Accept': 'application/x-protobuf',
+          'Origin': 'https://www.douyin.com',
+          'Referer': 'https://www.douyin.com/'
+        }
+      });
+      return parseImSendResponse(res, clientMsgId);
+    };
+
+    let parsed = await doSend(false);
+    if (!parsed.ok && parsed.retryable) {
+      parsed = await doSend(true);
+    }
+    if (!parsed.ok) {
+      return {
+        ok: false,
+        errorCode: parsed.errorCode || 0,
+        errorDesc: parsed.errorDesc || '发送失败'
+      };
+    }
+    return {
+      ok: true,
+      clientMsgId: parsed.clientMsgId,
+      serverMessageId: parsed.serverMessageId
+    };
+  }
+
+  async imGetFavoriteStickers(opts) {
+    const o = opts || {};
+    const tokens = this.ensureImSendTokens();
+    const msToken = this.jar.get('msToken') || tokens.msToken || '';
+    const params = {
+      aid: '1128',
+      app_id: '1128',
+      scenes: 'CUSTOM_STICKER_PAGE',
+      custom_cursor: String(o.cursor !== undefined && o.cursor !== null ? o.cursor : 0),
+      custom_page_size: String(o.pageSize !== undefined && o.pageSize !== null ? o.pageSize : 20),
+      msToken: msToken
+    };
+    return await this.getJson('/aweme/v1/web/im/resource/list/aggregation', params, {
+      host: 'www.douyin.com',
+      referer: 'https://www.douyin.com/chat?isPopup=1',
+      extraHeaders: {
+        'Accept': 'application/json, text/plain, */*'
       }
     });
-    if (!res.buf || res.buf.length === 0) {
-      return { ok: false, errorDesc: '发送返回空响应' };
+  }
+
+  async imSendStickerMessage(opts) {
+    const o = opts || {};
+    const conversationId = String(o.conversationId || '').trim();
+    if (!conversationId) {
+      return { ok: false, errorDesc: '缺少目标会话信息' };
     }
-    const env = parseProto(res.buf);
-    const errCode = numField(env[3]);
-    if (errCode !== 0) {
-      return { ok: false, errorCode: errCode, errorDesc: strField(firstField(env, 4, '')) };
+    const rawId = (o.idStr !== undefined && o.idStr !== null && String(o.idStr).trim() !== '')
+      ? o.idStr
+      : (o.id !== undefined && o.id !== null ? o.id : '');
+    const idStr = String(rawId).trim();
+    if (!/^\d+$/.test(idStr)) {
+      return { ok: false, errorDesc: '无效的表情标识' };
     }
-    let serverMessageId = '';
-    const bodyWrap = firstField(env, 6);
-    if (bodyWrap instanceof Uint8Array) {
-      const cmdRaw = firstField(parseProto(bodyWrap), 100);
-      if (cmdRaw instanceof Uint8Array) {
-        const resp = parseProto(cmdRaw);
-        serverMessageId = idField(resp[1]);
+    const rawUrls = Array.isArray(o.urlList) && o.urlList.length > 0
+      ? o.urlList
+      : (o.url ? [o.url] : []);
+    const urlList = [];
+    for (let i = 0; i < rawUrls.length; i++) {
+      const u = String(rawUrls[i] || '').trim().replace(/^http:\/\//i, 'https://');
+      if (/^https:\/\//i.test(u)) urlList.push(u);
+    }
+    if (urlList.length === 0) {
+      return { ok: false, errorDesc: '缺少表情图片地址' };
+    }
+    const conversationShortId = String(o.conversationShortId || '0');
+    const conversationType = Number(o.conversationType) || 1;
+    const ticket = String(o.ticket || '');
+    const inbox = o.inboxType !== undefined ? o.inboxType : 1;
+    const idPlaceholder = '__DY_BIGINT_IMG_ID__';
+    const contentObj = {
+      aweType: Number(o.aweType) || 501,
+      createdAt: 0,
+      display_name: String(o.displayName || ''),
+      height: Number(o.height) || 160,
+      width: Number(o.width) || 160,
+      image_id: idPlaceholder,
+      image_type: 'gif',
+      is_card: false,
+      may_show_special_effect: false,
+      msgHint: '',
+      package_id: Number(o.packageId) || 0,
+      updateConversationTime: true,
+      url: {
+        height: 0,
+        uri: String(o.uri || ''),
+        url_list: urlList,
+        width: 0
       }
+    };
+    const content = JSON.stringify(contentObj).replace(
+      '"image_id":"' + idPlaceholder + '"',
+      '"image_id":' + idStr
+    );
+    const clientMsgId = generateUuidV4();
+
+    const doSend = async (forceToken) => {
+      const tokens = this.ensureImSendTokens();
+      const identity = await this.imGetIdentitySecurityToken({ force: forceToken });
+      if (!identity.token) {
+        return { ok: false, retryable: false, errorDesc: '未获取安全令牌，请在手机抖音完成验证' };
+      }
+      const bodyParts = [
+        pbStr(1, conversationId),
+        pbInt(2, conversationType, true),
+        pbInt(3, conversationShortId || '0', true),
+        pbStr(4, content),
+        pbMapEntry(5, 'im_sdk_client_send_msg_time', String(Date.now())),
+        pbInt(6, 5, true)
+      ];
+      if (ticket) bodyParts.push(pbStr(7, ticket));
+      bodyParts.push(pbStr(8, clientMsgId));
+      bodyParts.push(pbMapEntry(12, 's:send_ignore_ticket', 'true'));
+      bodyParts.push(pbMapEntry(12, 's:im_creator_chat_opt_exp', '0'));
+      bodyParts.push(pbMapEntry(12, 's:reverse_creator_im_ex', '0'));
+      bodyParts.push(pbMapEntry(12, 's:im_chat_priv_opt_exp', '1'));
+
+      const payload = buildImEnvelope(100, inbox, concatBytes(bodyParts), this.ua, {
+        'flow-tag': 'new',
+        identity_security_token: identity.token,
+        identity_security_device_id: identity.deviceId,
+        identity_security_aid: APP_ID
+      });
+      const fp = this.jar.get('s_v_web_id') || tokens.fp;
+      const msToken = this.jar.get('msToken') || tokens.msToken;
+      const qstr = buildSignedQuery({ msToken: msToken }, this.ua, { host: 'www.douyin.com' }) +
+        '&verifyFp=' + encodeURIComponent(fp) + '&fp=' + encodeURIComponent(fp);
+      const res = await this.request('POST', 'https://imapi.douyin.com/v1/message/send?' + qstr, {
+        bodyRaw: payload,
+        host: 'imapi.douyin.com',
+        binaryResp: true,
+        headers: {
+          'Content-Type': 'application/x-protobuf',
+          'Accept': 'application/x-protobuf',
+          'Origin': 'https://www.douyin.com',
+          'Referer': 'https://www.douyin.com/'
+        }
+      });
+      return parseImSendResponse(res, clientMsgId);
+    };
+
+    let parsed = await doSend(false);
+    if (!parsed.ok && parsed.retryable) {
+      parsed = await doSend(true);
     }
-    return { ok: true, clientMsgId: clientMsgId, serverMessageId: serverMessageId };
+    if (!parsed.ok) {
+      return {
+        ok: false,
+        errorCode: parsed.errorCode || 0,
+        errorDesc: parsed.errorDesc || '发送失败'
+      };
+    }
+    return {
+      ok: true,
+      clientMsgId: parsed.clientMsgId,
+      serverMessageId: parsed.serverMessageId
+    };
   }
 }
 

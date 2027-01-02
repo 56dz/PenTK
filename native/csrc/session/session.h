@@ -219,4 +219,12 @@ int pb2_session_audio_heals(void);
 int pb2_session_eos(void);
 int pb2_session_audio_only(void);
 
+/*
+ * 2.0x 即时倍速播放控制（无锁/轻量锁非阻塞，无黑屏、无管线重建，音画同源时间轴）。
+ * rate_q100: 100 = 1.0x, 200 = 2.0x（内部归一化）。
+ * 返回实际生效的 rate_q100。
+ */
+int pb2_session_set_rate(int rate_q100);
+int pb2_session_get_rate_q100(void);
+
 #endif /* PENBILI_PB2_SESSION_H */

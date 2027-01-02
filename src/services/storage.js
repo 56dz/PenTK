@@ -72,8 +72,8 @@ async function rawGet(key) {
 let writeChain = Promise.resolve();
 
 function rawSet(key, value) {
+  MEMORY[key] = value;
   const run = async function () {
-    MEMORY[key] = value;
     const pair = getSetPair(key);
     if (!pair) return;
     try {
@@ -118,6 +118,7 @@ export function setString(key, value) {
 
 let _cookieDebounceTimer = 0;
 let _pendingCookieMap = null;
+let _pendingCookieJson = '';
 let _lastSavedCookieJson = '';
 
 export function saveCookies(cookieMap) {
@@ -125,24 +126,36 @@ export function saveCookies(cookieMap) {
     clearTimeout(_cookieDebounceTimer);
     _cookieDebounceTimer = 0;
   }
+  const reuseJson = _pendingCookieJson && _pendingCookieMap === cookieMap ? _pendingCookieJson : '';
   _pendingCookieMap = null;
+  _pendingCookieJson = '';
   const map = cookieMap || {};
-  _lastSavedCookieJson = JSON.stringify(map);
+  _lastSavedCookieJson = reuseJson || JSON.stringify(map);
   return setJson(KEYS.session, { version: 1, updatedAt: Date.now(), cookies: map });
 }
 
 export function saveCookiesDebounced(cookieMap, delayMs) {
   const map = cookieMap || {};
   const serialized = JSON.stringify(map);
-  if (serialized === _lastSavedCookieJson) return;
+  if (serialized === _lastSavedCookieJson) {
+    if (_cookieDebounceTimer) {
+      clearTimeout(_cookieDebounceTimer);
+      _cookieDebounceTimer = 0;
+    }
+    _pendingCookieMap = null;
+    _pendingCookieJson = '';
+    return;
+  }
   _pendingCookieMap = map;
+  _pendingCookieJson = serialized;
   if (_cookieDebounceTimer) clearTimeout(_cookieDebounceTimer);
   _cookieDebounceTimer = setTimeout(function () {
     _cookieDebounceTimer = 0;
     const toSave = _pendingCookieMap;
+    const s = _pendingCookieJson;
     _pendingCookieMap = null;
+    _pendingCookieJson = '';
     if (!toSave) return;
-    const s = JSON.stringify(toSave);
     if (s === _lastSavedCookieJson) return;
     _lastSavedCookieJson = s;
     setJson(KEYS.session, { version: 1, updatedAt: Date.now(), cookies: toSave });
@@ -156,8 +169,11 @@ export function flushPendingCookies() {
   }
   if (!_pendingCookieMap) return Promise.resolve();
   const toSave = _pendingCookieMap;
+  const serialized = _pendingCookieJson;
   _pendingCookieMap = null;
-  return saveCookies(toSave);
+  _pendingCookieJson = '';
+  _lastSavedCookieJson = serialized || JSON.stringify(toSave);
+  return setJson(KEYS.session, { version: 1, updatedAt: Date.now(), cookies: toSave });
 }
 
 export async function loadCookies() {

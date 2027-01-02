@@ -115,9 +115,9 @@ static long long g_kf_k = -1;
 /* 全局序号，用于生成唯一 FIFO 名（worker 单线程，不需要原子） */
 static int g_seq = 0;
 
-/* 【诊断】http 源的 ffmpeg stderr 写到 /tmp/pb2/err-<fifo>（默认 1）。
- * 置 0 恢复 /dev/null 行为。排查秒退/断流时看这个文件。 */
-static int s_http_diag_stderr = 1;
+/* 【诊断】http 源的 ffmpeg stderr 仅在 pb2_log_on() 开启时落盘到 /tmp/pb2/err-<fifo>，
+ * 且在 pb2_src_close() / pb2_src_cleanup_stale() 及时清理，防止 tmpfs 堆积。 */
+static int s_http_diag_stderr = 0;
 
 static int is_http(const char *s) {
     return s && (strncmp(s, "http://", 7) == 0 || strncmp(s, "https://", 8) == 0);
@@ -255,6 +255,106 @@ static void dump_argv_full(const char *tag, char *const argv[]) {
  * 注意 **不要** 加 `-reconnect_at_eof 1`：点播 m4s 正常读完就是 EOF，
  * 重连会把它从头再拉一遍，表现为「播完自动重播」。
  */
+/*
+ * 一次性探测 ffmpeg 是否支持 `-reconnect_on_http_error`（FFmpeg 4.3+ 引入）。
+ * X3s（Buildroot 2018.02）系统 /usr/bin/ffmpeg 为 4.1.3，传该选项会直接退出：
+ *   Unrecognized option 'reconnect_on_http_error'.
+ *
+ * 仅在 worker 线程的 spawn_ffmpeg() 内调用，绝不阻塞 JSAPI 线程；
+ * 通过 pb2_run（posix_spawn 固定绝对路径，无 shell）探测并缓存结果。
+ * 探测失败时保守返回 0（仍保留 4.1.3 支持的 -reconnect/-reconnect_streamed/-reconnect_delay_max）。
+ */
+static int g_ffmpeg_reconnect_http_err = -1;
+
+static int parse_ffmpeg_ver(const char *txt, int *maj_out, int *min_out) {
+    const char *p;
+    int maj = 0;
+    int min = 0;
+    if (!txt || !txt[0]) return 0;
+    p = strstr(txt, "ffmpeg version ");
+    if (!p) return 0;
+    p += 15;
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p == 'n' || *p == 'N' || *p == 'v' || *p == 'V') {
+        if (p[1] >= '0' && p[1] <= '9') p++;
+    }
+    if (*p < '0' || *p > '9') return 0;
+    while (*p >= '0' && *p <= '9') {
+        maj = maj * 10 + (*p - '0');
+        p++;
+        if (maj > 999) return 0;
+    }
+    if (*p != '.') return 0;
+    p++;
+    if (*p < '0' || *p > '9') return 0;
+    while (*p >= '0' && *p <= '9') {
+        min = min * 10 + (*p - '0');
+        p++;
+        if (min > 999) return 0;
+    }
+    if (maj_out) *maj_out = maj;
+    if (min_out) *min_out = min;
+    return 1;
+}
+
+static int ffmpeg_supports_reconnect_http_error(void) {
+    const char *bin = PB2_FFMPEG;
+    char *vargv[3];
+    char out[1024];
+    int rc;
+    int maj = 0;
+    int min = 0;
+
+    if (g_ffmpeg_reconnect_http_err >= 0) {
+        return g_ffmpeg_reconnect_http_err;
+    }
+
+    if (access(PB2_FFMPEG, X_OK) != 0 && access(PB2_FFMPEG_ALT, X_OK) == 0) {
+        bin = PB2_FFMPEG_ALT;
+    }
+
+    vargv[0] = (char *)bin;
+    vargv[1] = (char *)"-version";
+    vargv[2] = NULL;
+    out[0] = '\0';
+    rc = pb2_run(vargv, out, (int)sizeof(out), 2000);
+    if (rc >= 0 && parse_ffmpeg_ver(out, &maj, &min)) {
+        g_ffmpeg_reconnect_http_err = (maj > 4 || (maj == 4 && min >= 3)) ? 1 : 0;
+        pb2_logf("src: ffmpeg version %d.%d -> reconnect_on_http_error=%d",
+                 maj, min, g_ffmpeg_reconnect_http_err);
+        return g_ffmpeg_reconnect_http_err;
+    }
+
+    /* 非数字版本号（如 git-xxx 或 N-xxx）回退探测 HTTP 协议帮助输出 */
+    if (rc >= 0) {
+        char *hbuf = (char *)malloc(16384);
+        if (hbuf) {
+            char *hargv[5];
+            int hrc;
+            hargv[0] = (char *)bin;
+            hargv[1] = (char *)"-hide_banner";
+            hargv[2] = (char *)"-h";
+            hargv[3] = (char *)"protocol=http";
+            hargv[4] = NULL;
+            hbuf[0] = '\0';
+            hrc = pb2_run(hargv, hbuf, 16384, 2000);
+            if (hrc >= 0 && strstr(hbuf, "reconnect") != NULL) {
+                g_ffmpeg_reconnect_http_err =
+                    (strstr(hbuf, "reconnect_on_http_error") != NULL) ? 1 : 0;
+                pb2_logf("src: ffmpeg protocol=http probe -> reconnect_on_http_error=%d",
+                         g_ffmpeg_reconnect_http_err);
+                free(hbuf);
+                return g_ffmpeg_reconnect_http_err;
+            }
+            free(hbuf);
+        }
+    }
+
+    g_ffmpeg_reconnect_http_err = 0;
+    pb2_logf("src: ffmpeg version probe inconclusive (rc=%d) -> cache=0, omit reconnect_on_http_error", rc);
+    return 0;
+}
+
 static void add_reconnect_args(char **argv, int *ip) {
     int i = *ip;
     argv[i++] = (char *)"-reconnect";
@@ -263,8 +363,10 @@ static void add_reconnect_args(char **argv, int *ip) {
     argv[i++] = (char *)"1";
     argv[i++] = (char *)"-reconnect_delay_max";
     argv[i++] = (char *)"5";
-    argv[i++] = (char *)"-reconnect_on_http_error";
-    argv[i++] = (char *)"4xx,5xx";
+    if (ffmpeg_supports_reconnect_http_error()) {
+        argv[i++] = (char *)"-reconnect_on_http_error";
+        argv[i++] = (char *)"4xx,5xx";
+    }
     *ip = i;
 }
 
@@ -586,7 +688,7 @@ static pid_t spawn_ffmpeg(const char *fifo, const char *input, const char *input
         int r3;
         /* 【诊断】stderr 落盘到 /tmp/pb2/err-<fifo basename>（每次 spawn 覆盖写）。
          * 仅 http 源启用；本地文件几乎不会死，保留 /dev/null。 */
-        if (s_http_diag_stderr && input && (strncmp(input, "http://", 7) == 0 ||
+        if ((s_http_diag_stderr || pb2_log_on()) && input && (strncmp(input, "http://", 7) == 0 ||
                                             strncmp(input, "https://", 8) == 0)) {
             const char *base = strrchr(fifo, '/');
             snprintf(errfile, sizeof(errfile), "%s/err-%s", PB2_SRC_DIR,
@@ -850,10 +952,18 @@ void pb2_src_close(pb2_src_t *s) {
         s->hold_fd2 = -1;
     }
     if (s->fifo[0]) {
+        const char *base = strrchr(s->fifo, '/');
+        char errfile[PB2_SRC_FIFO_MAX + 32];
+        snprintf(errfile, sizeof(errfile), "%s/err-%s", PB2_SRC_DIR, base ? base + 1 : s->fifo);
+        unlink(errfile);
         unlink(s->fifo);
         s->fifo[0] = '\0';
     }
     if (s->fifo2[0]) {
+        const char *base2 = strrchr(s->fifo2, '/');
+        char errfile2[PB2_SRC_FIFO_MAX + 32];
+        snprintf(errfile2, sizeof(errfile2), "%s/err-%s", PB2_SRC_DIR, base2 ? base2 + 1 : s->fifo2);
+        unlink(errfile2);
         unlink(s->fifo2);
         s->fifo2[0] = '\0';
     }
@@ -972,10 +1082,13 @@ void pb2_src_cleanup_stale(void) {
         int pid = 0;
         char seq[32];
         char path[PB2_SRC_FIFO_MAX];
-        /* 只认 pb2-<pid>-<seq>.fifo / pb2-<pid>-<seq>-v.fifo / -a.fifo */
+        /* 只认 pb2-<pid>-<seq>[-v|-a].fifo 与遗留诊断 err-pb2-<pid>-<seq>.fifo */
         if (sscanf(de->d_name, "pb2-%d-%31[0-9].fifo", &pid, seq) != 2 &&
             sscanf(de->d_name, "pb2-%d-%31[0-9]-v.fifo", &pid, seq) != 2 &&
-            sscanf(de->d_name, "pb2-%d-%31[0-9]-a.fifo", &pid, seq) != 2) {
+            sscanf(de->d_name, "pb2-%d-%31[0-9]-a.fifo", &pid, seq) != 2 &&
+            sscanf(de->d_name, "err-pb2-%d-%31[0-9].fifo", &pid, seq) != 2 &&
+            sscanf(de->d_name, "err-pb2-%d-%31[0-9]-v.fifo", &pid, seq) != 2 &&
+            sscanf(de->d_name, "err-pb2-%d-%31[0-9]-a.fifo", &pid, seq) != 2) {
             continue;
         }
         if (pid == (int)getpid()) continue; /* 自己的由 pb2_src_close 负责 */

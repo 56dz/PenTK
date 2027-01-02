@@ -3,6 +3,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -64,46 +65,29 @@ int pb2_read_small_file(const char *path, char *buf, size_t cap) {
     return (int)n;
 }
 
-int pb2_screen_off(void) {
-    static int s_bl_inited = 0;
-    static char s_bl_path[256];
-    static int s_bl_is_power = 0;
+static pthread_once_t g_bl_once = PTHREAD_ONCE_INIT;
+static char g_bl_path[256];
+static int g_bl_is_power = 0;
+
+static void init_bl_path_once(void) {
     char buf[64];
-
-    if (s_bl_inited) {
-        if (!s_bl_path[0]) return -1;
-        if (pb2_read_small_file(s_bl_path, buf, sizeof(buf)) > 0) {
-            if (s_bl_is_power) {
-                if (buf[0] == '0') return 0;
-                if (buf[0] >= '1' && buf[0] <= '9') return 1;
-            } else {
-                int br = atoi(buf);
-                if (br > 0) return br <= PB2_BRIGHT_OFF_MAX ? 1 : 0;
-            }
-        }
-        return -1;
-    }
-
-    s_bl_inited = 1;
-    s_bl_path[0] = '\0';
+    g_bl_path[0] = '\0';
 
     /*
      * 1) 背光 bl_power —— 0 表示背光供电（亮），非 0（通常是 4）表示断电。
      *    这是本机唯一可靠的判据（见文件头注释）。
      */
     if (pb2_read_small_file(PB2_BL_POWER_PATH, buf, sizeof(buf)) > 0) {
-        snprintf(s_bl_path, sizeof(s_bl_path), "%s", PB2_BL_POWER_PATH);
-        s_bl_is_power = 1;
-        if (buf[0] == '0') return 0;
-        if (buf[0] >= '1' && buf[0] <= '9') return 1;
+        snprintf(g_bl_path, sizeof(g_bl_path), "%s", PB2_BL_POWER_PATH);
+        g_bl_is_power = 1;
+        return;
     }
 
     /* 2) 兜底：brightness <= 20 视为关屏 */
     if (pb2_read_small_file(PB2_BRIGHTNESS_PATH, buf, sizeof(buf)) > 0) {
-        int br = atoi(buf);
-        snprintf(s_bl_path, sizeof(s_bl_path), "%s", PB2_BRIGHTNESS_PATH);
-        s_bl_is_power = 0;
-        if (br > 0) return br <= PB2_BRIGHT_OFF_MAX ? 1 : 0;
+        snprintf(g_bl_path, sizeof(g_bl_path), "%s", PB2_BRIGHTNESS_PATH);
+        g_bl_is_power = 0;
+        return;
     }
 
     /* 3) 兼容其它背光节点名（如 pwm-backlight / backlight0），仅扫描一次并缓存 */
@@ -117,25 +101,35 @@ int pb2_screen_off(void) {
                 snprintf(p, sizeof(p), "/sys/class/backlight/%s/bl_power", ent->d_name);
                 if (pb2_read_small_file(p, buf, sizeof(buf)) > 0) {
                     closedir(dir);
-                    snprintf(s_bl_path, sizeof(s_bl_path), "%s", p);
-                    s_bl_is_power = 1;
-                    if (buf[0] == '0') return 0;
-                    if (buf[0] >= '1' && buf[0] <= '9') return 1;
-                    return -1;
+                    snprintf(g_bl_path, sizeof(g_bl_path), "%s", p);
+                    g_bl_is_power = 1;
+                    return;
                 }
                 snprintf(p, sizeof(p), "/sys/class/backlight/%s/brightness", ent->d_name);
                 if (pb2_read_small_file(p, buf, sizeof(buf)) > 0) {
-                    int br = atoi(buf);
                     closedir(dir);
-                    snprintf(s_bl_path, sizeof(s_bl_path), "%s", p);
-                    s_bl_is_power = 0;
-                    if (br > 0) return br <= PB2_BRIGHT_OFF_MAX ? 1 : 0;
-                    return -1;
+                    snprintf(g_bl_path, sizeof(g_bl_path), "%s", p);
+                    g_bl_is_power = 0;
+                    return;
                 }
             }
             closedir(dir);
         }
     }
+}
 
+int pb2_screen_off(void) {
+    char buf[64];
+    pthread_once(&g_bl_once, init_bl_path_once);
+    if (!g_bl_path[0]) return -1;
+    if (pb2_read_small_file(g_bl_path, buf, sizeof(buf)) > 0) {
+        if (g_bl_is_power) {
+            if (buf[0] == '0') return 0;
+            if (buf[0] >= '1' && buf[0] <= '9') return 1;
+        } else {
+            int br = atoi(buf);
+            if (br > 0) return br <= PB2_BRIGHT_OFF_MAX ? 1 : 0;
+        }
+    }
     return -1;
 }

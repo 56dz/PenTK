@@ -190,8 +190,10 @@ static void hdr_list_free(struct hdr_list *hl) {
 
 static size_t write_cb(char *ptr, size_t size, size_t nmemb, void *userdata) {
     struct resp_buf *b = (struct resp_buf *)userdata;
-    size_t n = size * nmemb;
-    if (b->len + n > 8 * 1024 * 1024) return 0; /* 8MB 硬上限防爆内存 */
+    size_t n;
+    if (size != 0 && nmemb > ((size_t)-1) / size) return 0;
+    n = size * nmemb;
+    if (n > 8 * 1024 * 1024 || b->len > 8 * 1024 * 1024 - n) return 0; /* 8MB 硬上限防爆内存 */
     if (b->len + n + 1 > b->cap) {
         size_t cap = b->cap ? b->cap : 4096;
         while (cap < b->len + n + 1) cap *= 2;
@@ -240,7 +242,7 @@ static int is_cert_error(int code) {
 #define DYHTTP_JOB_TTL_MS 60000LL
 #define DYHTTP_PRUNE_INTERVAL_MS 5000LL
 #define DYHTTP_MAX_DONE_JOBS 32
-#define DYHTTP_HTTP_WORKERS 3
+#define DYHTTP_HTTP_WORKERS 4
 #define DYHTTP_MAX_QUEUE 64
 
 static long long mono_now_ms(void) {
@@ -902,11 +904,30 @@ static int cleanup_qr_files_internal(void) {
     return removed;
 }
 
+static int g_qr_cleanup_running = 0;
+
+static void *qr_cleanup_bg_thread(void *arg) {
+    (void)arg;
+    cleanup_qr_files_internal();
+    __atomic_store_n(&g_qr_cleanup_running, 0, __ATOMIC_RELEASE);
+    return NULL;
+}
+
 static JSValue js_cleanup_qr_files(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+    int expected = 0;
     (void)this_val;
     (void)argc;
     (void)argv;
-    return JS_NewInt32(ctx, cleanup_qr_files_internal());
+    if (__atomic_compare_exchange_n(&g_qr_cleanup_running, &expected, 1, 0,
+                                    __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
+        pthread_t th;
+        if (pthread_create(&th, NULL, qr_cleanup_bg_thread, NULL) == 0) {
+            pthread_detach(th);
+        } else {
+            __atomic_store_n(&g_qr_cleanup_running, 0, __ATOMIC_RELEASE);
+        }
+    }
+    return JS_NewInt32(ctx, 0);
 }
 
 /* ---------------- 异步图片缓存 + WebP/GIF/HEIC 转 PNG（固定线程池） ---------------- */
@@ -1062,12 +1083,17 @@ static int ensure_img_cache_dir(void) {
 
 static int find_existing_img(const char *key, char *outPath, size_t outSize) {
     static const char *const EXTS[3] = { ".png", ".jpg", ".gif" };
+    time_t now = time(NULL);
     int i;
     for (i = 0; i < 3; i++) {
         struct stat st;
         int n = snprintf(outPath, outSize, "%s/%s%s", DYIMG_CACHE_DIR, key, EXTS[i]);
         if (n > 0 && (size_t)n < outSize &&
             stat(outPath, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0) {
+            /* 节流刷新 mtime，使磁盘淘汰策略成为真正的 LRU */
+            if (now > st.st_mtime && (now - st.st_mtime) > 60) {
+                (void)utimensat(AT_FDCWD, outPath, NULL, 0);
+            }
             return 1;
         }
     }
@@ -1415,6 +1441,8 @@ static int convert_via_ffmpeg_to_png(struct dy_img_job *j, const char *rawExt,
         *errOut = "pipe failed";
         return -1;
     }
+    fcntl(pfd[0], F_SETFD, FD_CLOEXEC);
+    fcntl(pfd[1], F_SETFD, FD_CLOEXEC);
 
     pid = fork();
     if (pid < 0) {
@@ -1862,15 +1890,58 @@ static JSValue js_cancel_cache_image(JSContext *ctx, JSValueConst this_val, int 
     return JS_NewBool(ctx, 0);
 }
 
+static JSValue js_cancel_all_images(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+    struct dy_img_job **pp;
+    struct dy_img_job *victims = NULL;
+    (void)this_val;
+    (void)argc;
+    (void)argv;
+    pthread_mutex_lock(&g_img_mu);
+    pp = &g_img_jobs;
+    while (*pp) {
+        struct dy_img_job *j = *pp;
+        if (j->state == 1) {
+            *pp = j->next;
+            j->next = victims;
+            victims = j;
+        } else {
+            __atomic_store_n(&j->cancelled, 1, __ATOMIC_RELAXED);
+            pp = &j->next;
+        }
+    }
+    pthread_mutex_unlock(&g_img_mu);
+    img_job_free_list(victims);
+    return JS_UNDEFINED;
+}
+
+static int g_img_cleanup_running = 0;
+
+static void *img_cleanup_bg_thread(void *arg) {
+    int maxKeep = (int)(intptr_t)arg;
+    cleanup_image_cache_internal(maxKeep, 0);
+    __atomic_store_n(&g_img_cleanup_running, 0, __ATOMIC_RELEASE);
+    return NULL;
+}
+
 static JSValue js_cleanup_image_cache(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
     int maxKeep = DYIMG_PRUNE_KEEP;
+    int expected = 0;
     (void)this_val;
     if (argc >= 1 && !JS_IsUndefined(argv[0]) && !JS_IsNull(argv[0])) {
         if (JS_ToInt32(ctx, &maxKeep, argv[0]) != 0 || maxKeep < 0) {
             maxKeep = DYIMG_PRUNE_KEEP;
         }
     }
-    return JS_NewInt32(ctx, cleanup_image_cache_internal(maxKeep, 0));
+    if (__atomic_compare_exchange_n(&g_img_cleanup_running, &expected, 1, 0,
+                                    __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
+        pthread_t th;
+        if (pthread_create(&th, NULL, img_cleanup_bg_thread, (void *)(intptr_t)maxKeep) == 0) {
+            pthread_detach(th);
+        } else {
+            __atomic_store_n(&g_img_cleanup_running, 0, __ATOMIC_RELEASE);
+        }
+    }
+    return JS_NewInt32(ctx, 0);
 }
 
 static void *startup_cleanup_thread(void *arg) {
@@ -1892,6 +1963,7 @@ static int dyhttp_module_init(JSContext *ctx, JSModuleDef *m) {
     JS_SetPropertyStr(ctx, def, "startCacheImage", JS_NewCFunction(ctx, js_start_cache_image, "startCacheImage", 2));
     JS_SetPropertyStr(ctx, def, "takeCacheImage", JS_NewCFunction(ctx, js_take_cache_image, "takeCacheImage", 1));
     JS_SetPropertyStr(ctx, def, "cancelCacheImage", JS_NewCFunction(ctx, js_cancel_cache_image, "cancelCacheImage", 1));
+    JS_SetPropertyStr(ctx, def, "cancelAllImages", JS_NewCFunction(ctx, js_cancel_all_images, "cancelAllImages", 0));
     JS_SetPropertyStr(ctx, def, "cleanupImageCache", JS_NewCFunction(ctx, js_cleanup_image_cache, "cleanupImageCache", 0));
 
     JS_SetModuleExport(ctx, m, "default", def);
@@ -1904,6 +1976,7 @@ static int dyhttp_module_init(JSContext *ctx, JSModuleDef *m) {
     JS_SetModuleExport(ctx, m, "startCacheImage", JS_NewCFunction(ctx, js_start_cache_image, "startCacheImage", 2));
     JS_SetModuleExport(ctx, m, "takeCacheImage", JS_NewCFunction(ctx, js_take_cache_image, "takeCacheImage", 1));
     JS_SetModuleExport(ctx, m, "cancelCacheImage", JS_NewCFunction(ctx, js_cancel_cache_image, "cancelCacheImage", 1));
+    JS_SetModuleExport(ctx, m, "cancelAllImages", JS_NewCFunction(ctx, js_cancel_all_images, "cancelAllImages", 0));
     JS_SetModuleExport(ctx, m, "cleanupImageCache", JS_NewCFunction(ctx, js_cleanup_image_cache, "cleanupImageCache", 0));
     return 0;
 }
@@ -1922,6 +1995,7 @@ static JSModuleDef *dyhttp_module_load(JSContext *ctx, const char *moduleName) {
         JS_AddModuleExport(ctx, m, "startCacheImage");
         JS_AddModuleExport(ctx, m, "takeCacheImage");
         JS_AddModuleExport(ctx, m, "cancelCacheImage");
+        JS_AddModuleExport(ctx, m, "cancelAllImages");
         JS_AddModuleExport(ctx, m, "cleanupImageCache");
         return m;
     }

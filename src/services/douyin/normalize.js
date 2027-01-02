@@ -67,6 +67,40 @@ function firstUrl(obj) {
   return '';
 }
 
+function collectUniqueHttpsUrls(obj, seenMap, outList, limit) {
+  if (!obj) return;
+  const max = limit || 6;
+  const seen = seenMap || {};
+  const direct = [];
+  const compat = [];
+  const other = [];
+
+  function pushRaw(raw) {
+    const s = String(raw || '').trim().replace(/^http:\/\//i, 'https://');
+    if (!/^https:\/\//i.test(s) || seen[s]) return;
+    if (isFalconImageUrl(s)) direct.push(s);
+    else if (!isUnsupportedImageUrl(s)) compat.push(s);
+    else other.push(s);
+  }
+
+  if (typeof obj === 'string') {
+    pushRaw(obj);
+  } else if (Array.isArray(obj.url_list)) {
+    for (let i = 0; i < obj.url_list.length; i++) {
+      pushRaw(obj.url_list[i]);
+    }
+  }
+
+  const ordered = direct.concat(compat, other);
+  for (let i = 0; i < ordered.length && outList.length < max; i++) {
+    const u = ordered[i];
+    if (!seen[u]) {
+      seen[u] = true;
+      outList.push(u);
+    }
+  }
+}
+
 function pickCoverUrl(v) {
   if (!v) return '';
   const candidates = [v.cover, v.origin_cover, v.cover_original_scale, v.dynamic_cover];
@@ -94,7 +128,7 @@ export function normalizeAweme(a) {
   const cmt = Number(stats.comment_count) || 0;
   const col = Number(stats.collect_count) || 0;
   const share = Number(stats.share_count) || 0;
-  const nick = String(author.nickname || '抖音用户');
+  const nick = stripEmoji(String(author.nickname || '')).trim() || '抖音用户';
   const avatarObj = (author && (author.avatar_thumb || author.avatar_medium)) || null;
   const avatarUrl = firstUrl(author.avatar_thumb) || firstUrl(author.avatar_medium);
   const avatarUri = String((avatarObj && avatarObj.uri) || '');
@@ -321,6 +355,24 @@ export function buildEmojiMap(res) {
   return map;
 }
 
+export function buildEmojiPickerItems(emojiMap, lookupCacheFn) {
+  const out = [];
+  if (!emojiMap || typeof emojiMap !== 'object') return out;
+  const cacheFn = typeof lookupCacheFn === 'function' ? lookupCacheFn : null;
+  const keys = Object.keys(emojiMap);
+  for (let i = 0; i < keys.length; i++) {
+    const it = emojiMap[keys[i]];
+    if (!it || !it.name || !it.key || !it.url) continue;
+    out.push({
+      name: it.name,
+      key: it.key,
+      url: it.url,
+      src: (cacheFn && cacheFn(it.key)) || (isFalconImageUrl(it.url) ? it.url : '')
+    });
+  }
+  return out;
+}
+
 function splitTextForEmojiWrap(text, maxLen) {
   const limit = maxLen || 6;
   const s = String(text || '');
@@ -402,7 +454,7 @@ export function parseCommentTokens(rawText, emojiMap, lookupCacheFn) {
     return {
       text: cleaned,
       hasEmoji: false,
-      tokens: [{ tid: 't0', type: 'text', text: cleaned }]
+      tokens: Object.freeze([Object.freeze({ tid: 't0', type: 'text', text: cleaned })])
     };
   }
 
@@ -410,29 +462,29 @@ export function parseCommentTokens(rawText, emojiMap, lookupCacheFn) {
   for (let i = 0; i < rawParts.length; i++) {
     const p = rawParts[i];
     if (p.type === 'emoji') {
-      tokens.push({
+      tokens.push(Object.freeze({
         tid: 't' + tokens.length,
         type: 'emoji',
         name: p.name,
         key: p.key,
         url: p.url,
         src: p.src
-      });
+      }));
     } else {
       const chunks = splitTextForEmojiWrap(p.text, 6);
       for (let j = 0; j < chunks.length; j++) {
-        tokens.push({
+        tokens.push(Object.freeze({
           tid: 't' + tokens.length,
           type: 'text',
           text: chunks[j]
-        });
+        }));
       }
     }
   }
   return {
     text: cleaned,
     hasEmoji: true,
-    tokens: tokens
+    tokens: Object.freeze(tokens)
   };
 }
 
@@ -453,8 +505,16 @@ export function normalizeComment(c, opts) {
   let stickerKey = '';
   let stickerSrc = '';
   let stickerNeedsCache = false;
+  let stickerUrls = [];
+  let stickerWidth = 0;
+  let stickerHeight = 0;
   if (c.sticker && typeof c.sticker === 'object') {
+    const stkSeen = {};
+    collectUniqueHttpsUrls(c.sticker.static_url, stkSeen, stickerUrls, 6);
+    collectUniqueHttpsUrls(c.sticker.animate_url, stkSeen, stickerUrls, 6);
     rawStickerUrl = firstUrl(c.sticker.static_url) || firstUrl(c.sticker.animate_url);
+    stickerWidth = Number(c.sticker.width || (c.sticker.static_url && c.sticker.static_url.width) || 0) || 0;
+    stickerHeight = Number(c.sticker.height || (c.sticker.static_url && c.sticker.static_url.height) || 0) || 0;
     if (rawStickerUrl) {
       const sid = String(c.sticker.id_str || c.sticker.id || c.cid || '')
         .replace(/[^a-zA-Z0-9_-]/g, '')
@@ -469,6 +529,7 @@ export function normalizeComment(c, opts) {
   // Comment photo attachments (评论配图), up to 3
   const images = [];
   if (Array.isArray(c.image_list) && c.image_list.length > 0) {
+    const safeCid = String(c.cid).replace(/[^a-zA-Z0-9_-]/g, '').slice(-36) || '0';
     for (let i = 0; i < c.image_list.length && images.length < 3; i++) {
       const img = c.image_list[i];
       if (!img || typeof img !== 'object') continue;
@@ -485,16 +546,36 @@ export function normalizeComment(c, opts) {
       }
       if (!imgUrl) imgUrl = fallbackUrl;
       if (!imgUrl) continue;
+
+      const originOnly = [];
+      collectUniqueHttpsUrls(img.origin_url, {}, originOnly, 4);
+      const originUrls = [];
+      const oSeen = {};
+      collectUniqueHttpsUrls(img.origin_url, oSeen, originUrls, 6);
+      collectUniqueHttpsUrls(img.medium_url, oSeen, originUrls, 6);
+      collectUniqueHttpsUrls(img.crop_url, oSeen, originUrls, 6);
+      collectUniqueHttpsUrls(img.thumb_url, oSeen, originUrls, 6);
+      const originUrl = originOnly.length > 0 ? originOnly[0] : (originUrls[0] || imgUrl);
+
       const idx = images.length;
       const imgKey = 'cimg_' + String(c.cid) + '_' + idx;
+      const originKey = 'cimgo_' + safeCid + '_' + idx;
       const falconImgOk = isFalconImageUrl(imgUrl);
-      images.push({
+      const imgW = Number((img.origin_url && img.origin_url.width) || img.width || (img.medium_url && img.medium_url.width) || 0) || 0;
+      const imgH = Number((img.origin_url && img.origin_url.height) || img.height || (img.medium_url && img.medium_url.height) || 0) || 0;
+      images.push(Object.freeze({
         id: 'img_' + idx,
         url: imgUrl,
         key: imgKey,
         src: falconImgOk ? imgUrl : ((lookupCache && lookupCache(imgKey)) || ''),
-        needsCache: !falconImgOk
-      });
+        needsCache: !falconImgOk,
+        originUrl: originUrl,
+        originUrls: Object.freeze(originUrls),
+        originKey: originKey,
+        originSrc: (lookupCache && originKey ? lookupCache(originKey) : '') || '',
+        width: imgW,
+        height: imgH
+      }));
     }
   }
 
@@ -503,7 +584,7 @@ export function normalizeComment(c, opts) {
   const finalText = parsed.text ? parsed.text : (hasMedia ? '' : '[评论内容]');
   const finalTokens = parsed.text
     ? parsed.tokens
-    : (hasMedia ? [] : [{ tid: 't0', type: 'text', text: '[评论内容]' }]);
+    : (hasMedia ? Object.freeze([]) : Object.freeze([Object.freeze({ tid: 't0', type: 'text', text: '[评论内容]' })]));
 
   return {
     cid: String(c.cid),
@@ -511,10 +592,13 @@ export function normalizeComment(c, opts) {
     hasEmoji: parsed.hasEmoji,
     tokens: finalTokens,
     stickerUrl: rawStickerUrl,
+    stickerUrls: Object.freeze(stickerUrls),
+    stickerWidth: stickerWidth,
+    stickerHeight: stickerHeight,
     stickerKey: stickerKey,
     stickerSrc: stickerSrc,
     stickerNeedsCache: stickerNeedsCache,
-    images: images,
+    images: Object.freeze(images),
     nick: clipText(nick, 10),
     avatar: firstUrl(u.avatar_thumb),
     secUid: String(u.sec_uid || ''),
@@ -789,6 +873,17 @@ export function formatImMessageText(content, messageType, peerName) {
     return desc || '[卡片消息]';
   }
   if (content.text) return clipText(content.text, 48);
+  if (
+    mt === 27 ||
+    mt === 2 ||
+    content.url_list ||
+    content.resource_url ||
+    content.origin_url ||
+    content.img_url ||
+    (content.image && content.image.url_list)
+  ) {
+    return '[图片]';
+  }
   return '[非文本消息]';
 }
 
@@ -891,9 +986,15 @@ export function normalizeImMessage(m, opts) {
   if (typeof c === 'string' && !c.trim()) {
     return null;
   }
+  const bodyText = formatImMessageText(c, mt, o.peerName);
+  const rawText = (c && typeof c === 'object' && typeof c.text === 'string') ? c.text : bodyText;
+  const parsed = parseCommentTokens(rawText, o.emojiMap || null, o.lookupCache || null);
   return Object.assign(base, {
     kind: 'text',
-    bodyText: formatImMessageText(c, mt, o.peerName)
+    bodyText: bodyText,
+    rawText: parsed.text || rawText,
+    hasEmoji: parsed.hasEmoji,
+    tokens: parsed.tokens
   });
 }
 
@@ -1027,63 +1128,68 @@ export function applyImReadReceipts(msgItems, opts) {
   for (let i = list.length - 1; i >= 0; i--) {
     const m = list[i];
     if (!m || !m.isMe || m.kind === 'system') continue;
-    if (m.indexInConversationStr && m.indexInConversationStr !== '0') {
-      targetIdx = i;
-      break;
-    }
+    targetIdx = i;
+    break;
   }
 
   let receiptText = '';
   let showAvatar = false;
   let isUnread = false;
 
-  if (targetIdx >= 0 && readIndexes !== null && !switchDisabled) {
+  if (targetIdx >= 0 && !switchDisabled) {
     const targetMsg = list[targetIdx];
     const msgIdxStr = String(targetMsg.indexInConversationStr || '');
-    let switchEntry = null;
-    if (switchData && Array.isArray(switchData.msg_ids_resp) && targetMsg.serverMessageId) {
-      for (let i = 0; i < switchData.msg_ids_resp.length; i++) {
-        const se = switchData.msg_ids_resp[i];
-        if (se && String(se.msg_id) === String(targetMsg.serverMessageId)) {
-          switchEntry = se;
-          break;
-        }
-      }
-    }
-
-    const expected = [];
-    const finished = [];
-    for (let i = 0; i < readIndexes.length; i++) {
-      const p = readIndexes[i];
-      if (!p || !p.userId || String(p.userId) === selfUid) continue;
-      if (!isReadAllowedForUser(String(p.userId), switchEntry)) continue;
-      if (isGroup && p.indexMin && p.indexMin !== '0' && compareDecStr(p.indexMin, msgIdxStr) > 0) {
-        continue;
-      }
-      expected.push(p);
-      if (p.index && p.index !== '0' && compareDecStr(p.index, msgIdxStr) >= 0) {
-        finished.push(p);
-      }
-    }
-
-    if (finished.length > 0) {
-      if (!isGroup) {
-        receiptText = '已读';
-        showAvatar = true;
-        isUnread = false;
-      } else if (expected.length > 0 && finished.length >= expected.length) {
-        receiptText = '全部已读';
-        showAvatar = false;
-        isUnread = false;
-      } else {
-        receiptText = finished.length + '人已读';
-        showAvatar = false;
-        isUnread = false;
-      }
-    } else if (expected.length > 0 || !isGroup) {
+    if (!msgIdxStr || msgIdxStr === '0') {
+      // Newly sent message still awaiting server conversation index: keep 未读 and never stamp an older message
       receiptText = '未读';
       showAvatar = false;
       isUnread = true;
+    } else if (readIndexes !== null) {
+      let switchEntry = null;
+      if (switchData && Array.isArray(switchData.msg_ids_resp) && targetMsg.serverMessageId) {
+        for (let i = 0; i < switchData.msg_ids_resp.length; i++) {
+          const se = switchData.msg_ids_resp[i];
+          if (se && String(se.msg_id) === String(targetMsg.serverMessageId)) {
+            switchEntry = se;
+            break;
+          }
+        }
+      }
+
+      const expected = [];
+      const finished = [];
+      for (let i = 0; i < readIndexes.length; i++) {
+        const p = readIndexes[i];
+        if (!p || !p.userId || String(p.userId) === selfUid) continue;
+        if (!isReadAllowedForUser(String(p.userId), switchEntry)) continue;
+        if (isGroup && p.indexMin && p.indexMin !== '0' && compareDecStr(p.indexMin, msgIdxStr) > 0) {
+          continue;
+        }
+        expected.push(p);
+        if (p.index && p.index !== '0' && compareDecStr(p.index, msgIdxStr) >= 0) {
+          finished.push(p);
+        }
+      }
+
+      if (finished.length > 0) {
+        if (!isGroup) {
+          receiptText = '已读';
+          showAvatar = true;
+          isUnread = false;
+        } else if (expected.length > 0 && finished.length >= expected.length) {
+          receiptText = '全部已读';
+          showAvatar = false;
+          isUnread = false;
+        } else {
+          receiptText = finished.length + '人已读';
+          showAvatar = false;
+          isUnread = false;
+        }
+      } else if (expected.length > 0 || !isGroup) {
+        receiptText = '未读';
+        showAvatar = false;
+        isUnread = true;
+      }
     }
   }
 
@@ -1106,6 +1212,83 @@ export function applyImReadReceipts(msgItems, opts) {
     }
   }
   return changed ? out : list;
+}
+
+// Safely backfill server indexInConversationStr onto newly-sent local messages.
+// Never matches an older already-claimed message (prevents false "已读" on fresh sends).
+export function matchSentImMessageIndex(msgItems, rawList, selfUid) {
+  const list = Array.isArray(msgItems) ? msgItems : [];
+  const raws = Array.isArray(rawList) ? rawList : [];
+  const me = String(selfUid || '');
+  if (list.length === 0 || raws.length === 0) {
+    return { items: list, matchedRaws: [], changed: false };
+  }
+
+  const byId = {};
+  const claimedIds = {};
+  const claimedIdxs = {};
+  for (let i = 0; i < list.length; i++) {
+    const it = list[i];
+    if (!it) continue;
+    if (it.indexInConversationStr && it.indexInConversationStr !== '0') {
+      claimedIdxs[it.indexInConversationStr] = true;
+      if (it.serverMessageId) claimedIds[it.serverMessageId] = true;
+    }
+  }
+  for (let i = 0; i < raws.length; i++) {
+    const rm = raws[i];
+    if (rm && rm.serverMessageId) byId[String(rm.serverMessageId)] = rm;
+  }
+
+  let changed = false;
+  const matchedRaws = [];
+  const out = list.map(function (m) {
+    if (!m || !m.isMe || (m.indexInConversationStr && m.indexInConversationStr !== '0')) {
+      return m;
+    }
+    let hit = null;
+    if (m.serverMessageId && byId[m.serverMessageId]) {
+      const cand = byId[m.serverMessageId];
+      const cIdx = String((cand && cand.indexInConversationStr) || '');
+      if (cIdx && cIdx !== '0' && !claimedIdxs[cIdx]) {
+        hit = cand;
+      }
+    } else if (!m.serverMessageId) {
+      for (let i = raws.length - 1; i >= 0; i--) {
+        const rm = raws[i];
+        if (!rm) continue;
+        if (me && String(rm.senderUid || '') !== me) continue;
+        const rId = String(rm.serverMessageId || '');
+        const rIdx = String(rm.indexInConversationStr || '');
+        if (!rIdx || rIdx === '0') continue;
+        if ((rId && claimedIds[rId]) || claimedIdxs[rIdx]) continue;
+        const rmText = formatImMessageText(rm.content, rm.messageType, '');
+        if (rmText !== m.bodyText) continue;
+        if (Math.abs((Number(rm.timestampMs) || 0) - (Number(m.timestampMs) || 0)) >= 45000) continue;
+        hit = rm;
+        break;
+      }
+    }
+    if (!hit) return m;
+    const hitId = String(hit.serverMessageId || m.serverMessageId || '');
+    const hitIdx = String(hit.indexInConversationStr || '');
+    if (hitId) claimedIds[hitId] = true;
+    if (hitIdx) claimedIdxs[hitIdx] = true;
+    matchedRaws.push(hit);
+    changed = true;
+    return Object.assign({}, m, {
+      key: hitId || m.key,
+      serverMessageId: hitId,
+      indexInConversation: Number(hit.indexInConversation) || m.indexInConversation || 0,
+      indexInConversationStr: hitIdx
+    });
+  });
+
+  return {
+    items: changed ? out : list,
+    matchedRaws: matchedRaws,
+    changed: changed
+  };
 }
 
 export function applyImAwemeDetail(msg, awemeItem) {
@@ -1397,4 +1580,76 @@ export function normalizeSearchUsers(res) {
     }));
   }
   return Object.assign(meta, { users: users });
+}
+
+export function normalizeFavoriteStickers(res, lookupCacheFn) {
+  const page = (res && res.custom_sticker_page_list) || {};
+  const resources = Array.isArray(page.resources) ? page.resources : [];
+  const stickers = [];
+  const seenIds = {};
+
+  for (let r = 0; r < resources.length; r++) {
+    const resObj = resources[r];
+    const list = (resObj && Array.isArray(resObj.stickers)) ? resObj.stickers : [];
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      if (!s || typeof s !== 'object') continue;
+      const id = String(s.id_str || s.id || '').trim();
+      if (!/^\d+$/.test(id) || seenIds[id]) continue;
+      seenIds[id] = true;
+
+      const urls = [];
+      const seenUrls = {};
+      collectUniqueHttpsUrls(s.animate_url, seenUrls, urls, 6);
+      collectUniqueHttpsUrls(s.static_url, seenUrls, urls, 6);
+
+      const uri = String(
+        (s.animate_url && s.animate_url.uri) ||
+        (s.static_url && s.static_url.uri) ||
+        ''
+      );
+      const sendSource = (s.animate_url && Array.isArray(s.animate_url.url_list) && s.animate_url.url_list.length > 0)
+        ? s.animate_url.url_list
+        : ((s.static_url && Array.isArray(s.static_url.url_list)) ? s.static_url.url_list : []);
+      const urlList = [];
+      const seenSend = {};
+      for (let j = 0; j < sendSource.length; j++) {
+        const u = String(sendSource[j] || '').trim().replace(/^http:\/\//i, 'https://');
+        if (/^https:\/\//i.test(u) && !seenSend[u]) {
+          seenSend[u] = true;
+          urlList.push(u);
+        }
+      }
+
+      const key = 'imstk_' + id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 36);
+      const cached = typeof lookupCacheFn === 'function' ? String(lookupCacheFn(key) || '') : '';
+      const firstDirect = (urls.length > 0 && /\.(?:jpe?g|png)(?:[?#]|$)/i.test(urls[0])) ? urls[0] : '';
+      const src = cached || firstDirect;
+
+      stickers.push({
+        id: id,
+        key: key,
+        urls: urls,
+        urlList: urlList,
+        uri: uri,
+        src: src,
+        needsCache: !!(urls.length > 0 && !src),
+        displayName: clipText(s.display_name || '', 12),
+        width: Number(s.width) || Number(s.animate_url && s.animate_url.width) || 160,
+        height: Number(s.height) || Number(s.animate_url && s.animate_url.height) || 160,
+        packageId: Number(s.origin_package_id) || 0,
+        stickerType: Number(s.sticker_type) || 2
+      });
+    }
+  }
+
+  // Douyin aggregation API returns favorite stickers oldest-first; reverse so newest favorites appear first
+  stickers.reverse();
+
+  return {
+    stickers: stickers,
+    nextCursor: Number(page.next_cursor) || 0,
+    isCompleted: !!page.is_completed,
+    totalCount: Number(page.total_counts) || stickers.length
+  };
 }

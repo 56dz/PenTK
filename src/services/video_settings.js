@@ -1,8 +1,8 @@
 // Playback & UX preferences for PenDouyin.
 import { getJson, setJson, KEYS } from './storage.js';
 
-export const MODE_PICKER_VERSION = '2.2.0';
-export const NETWORK_NOTICE_VERSION = '2.2.0';
+export const MODE_PICKER_VERSION = '2.3.0';
+export const NETWORK_NOTICE_VERSION = '2.3.0';
 
 export const DEFAULT_VIDEO_SETTINGS = {
   quality: '720p',            // '540p' | '720p' | '1080p'

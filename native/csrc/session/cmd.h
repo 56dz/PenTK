@@ -144,6 +144,10 @@ int pb2_mixer_pre_mute(void);
  * 会 fork/exec（两次 popen，~40~120ms），**只在 worker 线程调用**。
  */
 int pb2_bt_pcm_detect(char *out, int out_cap);
+/* 非阻塞读取近期蓝牙探测缓存；返回 1=命中缓存（out 为空表示未连接），0=无缓存或已过期 */
+int pb2_bt_pcm_cached(char *out, int out_cap, long long max_age_ms, int *connected_out);
+/* 触发一次后台异步蓝牙探测以刷新缓存（立即返回，不阻塞调用线程） */
+void pb2_bt_pcm_refresh_async(void);
 
 /*
  * 取某台蓝牙设备的别名（"BT Headset"），用于拼 bluealsa 的 mixer 控件名

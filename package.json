@@ -2,9 +2,9 @@
   "name": "pendouyin",
   "appName": "抖音",
   "appid": "8002026122400001",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "icon": "app_icon_note.png",
-  "description": "PenTK / 抖音（有道词典笔 X6 Pro / X7 / X7 Pro）：参考抖音网页版深色风格，支持全屏开屏、推荐与关注上下滑、抖音热榜与搜索（综合/视频/用户）、评论与回复、作者主页、扫码登录/短信验证、私信与硬解播放",
+  "description": "PenTK / 抖音（有道词典笔 X6 Pro / X7 / X7 Pro / X3s / P5 / SpaceX）：参考抖音网页版深色风格，支持全屏开屏、推荐与关注上下滑、长按二倍速与下滑锁定、抖音热榜与搜索、评论与大图查看、作者主页、扫码登录/短信验证、私信表情包与 QuickShade 通知及硬解播放",
   "quickjs": {
     "version": "20200705",
     "bigNum": false

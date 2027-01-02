@@ -286,6 +286,18 @@ const IMG_CACHE_MEM_CAP = 80;
 const _imgPendingMap = {};
 let _customImageCacher = null;
 
+function _touchImgCacheOrder(safeKey) {
+  const idx = _imgCacheOrder.indexOf(safeKey);
+  if (idx >= 0) {
+    if (idx !== _imgCacheOrder.length - 1) {
+      _imgCacheOrder.splice(idx, 1);
+      _imgCacheOrder.push(safeKey);
+    }
+  } else {
+    _imgCacheOrder.push(safeKey);
+  }
+}
+
 function _putImgCache(safeKey, uri) {
   if (!safeKey || !uri) return;
   if (!_imgCacheMap[safeKey]) {
@@ -294,12 +306,25 @@ function _putImgCache(safeKey, uri) {
       const oldest = _imgCacheOrder.shift();
       if (oldest) delete _imgCacheMap[oldest];
     }
+  } else {
+    _touchImgCacheOrder(safeKey);
   }
   _imgCacheMap[safeKey] = uri;
 }
 
+function _shortHashHex8(str) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = (Math.imul ? Math.imul(h, 0x01000193) : ((h * 0x01000193) | 0)) >>> 0;
+  }
+  return ('00000000' + (h >>> 0).toString(16)).slice(-8);
+}
+
 function sanitizeCacheKey(cacheKey) {
-  return String(cacheKey || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
+  const cleaned = String(cacheKey || '').replace(/[^a-zA-Z0-9_-]/g, '_');
+  if (cleaned.length <= 48) return cleaned;
+  return cleaned.slice(0, 39) + '_' + _shortHashHex8(String(cacheKey || ''));
 }
 
 export function setImageCacher(fn) {
@@ -310,7 +335,9 @@ export function getCachedImagePath(cacheKey) {
   if (!cacheKey) return '';
   const safeKey = sanitizeCacheKey(cacheKey);
   if (!safeKey) return '';
-  return _imgCacheMap[safeKey] || '';
+  const uri = _imgCacheMap[safeKey] || '';
+  if (uri) _touchImgCacheOrder(safeKey);
+  return uri;
 }
 
 export function clearImageMemoryCache() {
@@ -321,12 +348,29 @@ export function clearImageMemoryCache() {
   for (let i = 0; i < pkeys.length; i++) delete _imgPendingMap[pkeys[i]];
 }
 
+export async function cancelAllImageJobs() {
+  while (_pendingImgJobs.length > 0) {
+    const job = _pendingImgJobs.pop();
+    if (job && job.safeKey) delete _imgPendingMap[job.safeKey];
+    try { job.resolve(''); } catch (e) { /* ignore */ }
+  }
+  const pkeys = Object.keys(_imgPendingMap);
+  for (let i = 0; i < pkeys.length; i++) delete _imgPendingMap[pkeys[i]];
+  _stopSchedulerIfIdle();
+  const mod = _dyhttpMod || (await loadDyHttp());
+  if (!mod || typeof mod.cancelAllImages !== 'function') return;
+  try {
+    mod.cancelAllImages();
+  } catch (e) { /* ignore */ }
+}
+
 export function cacheRemoteImage(url, cacheKey) {
   const u = String(url || '').trim();
   if (!u || !cacheKey) return Promise.resolve('');
   const safeKey = sanitizeCacheKey(cacheKey);
   if (!safeKey) return Promise.resolve('');
   if (_imgCacheMap[safeKey]) {
+    _touchImgCacheOrder(safeKey);
     return Promise.resolve(_imgCacheMap[safeKey]);
   }
   if (_imgPendingMap[safeKey]) {

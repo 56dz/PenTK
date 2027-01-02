@@ -333,10 +333,12 @@ export function buildOpenSessionArgs(opts) {
   ]);
 }
 
-export async function openSession(opts) {
+export async function openSession(opts, isCancelled) {
   const m = await getPlayerModule();
   if (!m) return fail('PLAYER_NATIVE_MISSING', '播放器模块不可用（未随包安装 libjsapi_player2.so / libjsapi_player.so）');
   const o = opts || {};
+  const cancelFn = typeof isCancelled === 'function' ? isCancelled : (typeof o.isCancelled === 'function' ? o.isCancelled : null);
+  if (cancelFn && cancelFn()) return fail('PLAYER_CANCELLED', '已取消');
   if (!isSafeInput(o.input)) return fail('PLAYER_BAD_INPUT', '播放地址不合法');
   if (o.input2 && !isSafeInput(o.input2)) return fail('PLAYER_BAD_INPUT', '音频地址不合法');
   if (!isSafeUserAgent(o.userAgent)) return fail('PLAYER_BAD_HEADERS', 'User-Agent 参数不合法');
@@ -532,6 +534,24 @@ export async function setVolume(pct) {
   const n = Math.round(Number(pct));
   const clamped = !isFinite(n) ? 100 : (n < 0 ? 0 : (n > 100 ? 100 : n));
   return callOptional('setVolume', [clamped]);
+}
+
+export async function setRate(rate) {
+  await getPlayerModule();
+  if (!mod || typeof mod.setRate !== 'function') {
+    return fail('PLAYER_NO_RATE', '当前播放器实现不支持倍速播放');
+  }
+  return call('setRate', [rate]);
+}
+
+export function setRateSync(rate) {
+  if (!mod || typeof mod.setRate !== 'function') return false;
+  try {
+    mod.setRate(rate);
+    return true;
+  } catch (e) {
+    return false;
+  }
 }
 
 export function warnUnsupportedOnce(what) {

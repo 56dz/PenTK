@@ -160,6 +160,7 @@
   height: 100vh;
   flex-direction: row;
   background-color: rgba(0, 0, 0, 0);
+  overflow: hidden;
 }
 
 .dy-theater-solid {
@@ -381,13 +382,15 @@
 .dy-stage-right {
   flex-direction: row;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   background-color: @dy-cinema;
+  padding-left: 0.2083vw;
   padding-right: 1.1458vw;
 }
 
 .dy-stage-right-compact {
   justify-content: center;
+  padding-left: 0px; /* px-keep: zero */
   padding-right: 0px; /* px-keep: zero */
 }
 
@@ -463,7 +466,7 @@
 
 /* Right utility column: Switch to Portrait + vertical up/down switcher capsule */
 .dy-right-tools {
-  margin-left: 0.9375vw;
+  margin-left: 0px; /* px-keep: zero */
   flex-direction: column;
   align-items: center;
   justify-content: center;
@@ -2570,6 +2573,32 @@
   color: @dy-gold;
 }
 
+.dy-set-sec {
+  font-size: 1.0938vw;
+  line-height: 1.4583vw;
+  font-weight: 600;
+  color: @dy-text-50;
+  margin-top: 1.1278vh;
+  margin-bottom: 0.7519vh;
+  margin-left: 0.3125vw;
+}
+
+.dy-set-note {
+  font-size: 0.9896vw;
+  line-height: 1.3542vw;
+  color: @dy-text-50;
+  margin-bottom: 1.5038vh;
+  margin-left: 0.3125vw;
+}
+
+.dy-set-status-ok {
+  color: @dy-cyan;
+}
+
+.dy-set-status-off {
+  color: @dy-text-50;
+}
+
 /* ==================== Sponsor QR Popup (Landscape) ==================== */
 .dy-sponsor-page {
   width: 100vw;
@@ -2657,6 +2686,144 @@
 .dy-btn-text-dark {
   color: #161823;
   font-weight: 700;
+}
+
+/* ==================== Comment Image Viewer (Landscape) ==================== */
+.dy-civ-page {
+  width: 100vw;
+  height: 100vh;
+  flex-direction: column;
+  background-color: @dy-cinema;
+  overflow: hidden;
+}
+
+.dy-civ-bar {
+  width: 100vw;
+  height: 15.0376vh;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: 1.6667vw;
+  padding-right: 1.6667vw;
+  background-color: @dy-bar;
+  border-bottom-width: 1px; /* px-keep: hairline */
+  border-bottom-style: solid;
+  border-bottom-color: @dy-line;
+}
+
+.dy-civ-bar-left {
+  flex-direction: row;
+  align-items: center;
+}
+
+.dy-civ-title {
+  font-size: 1.3542vw;
+  line-height: 1.7708vw;
+  font-weight: 700;
+  color: @dy-text;
+}
+
+.dy-civ-status {
+  font-size: 1.0417vw;
+  line-height: 1.4583vw;
+  color: @dy-text-50;
+  margin-left: 1.0417vw;
+}
+
+.dy-civ-bar-right {
+  flex-direction: row;
+  align-items: center;
+}
+
+.dy-civ-badge {
+  height: 2.6042vw;
+  padding-left: 0.8333vw;
+  padding-right: 0.8333vw;
+  border-radius: 1.3021vw;
+  background-color: rgba(255, 255, 255, 0.12);
+  align-items: center;
+  justify-content: center;
+  margin-right: 1.0417vw;
+}
+
+.dy-civ-badge-text {
+  font-size: 1.1458vw;
+  line-height: 1.4583vw;
+  font-weight: 600;
+  color: @dy-text-90;
+}
+
+.dy-civ-close {
+  width: 3.3333vw;
+  height: 3.3333vw;
+  border-radius: 1.6667vw;
+  background-color: rgba(255, 255, 255, 0.12);
+  align-items: center;
+  justify-content: center;
+}
+
+.dy-civ-close-icon {
+  width: 1.6667vw;
+  height: 1.6667vw;
+}
+
+.dy-civ-stage {
+  width: 100vw;
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0px; /* px-keep: zero */
+  flex-direction: row;
+  align-items: stretch;
+  justify-content: space-between;
+  padding-left: 1.25vw;
+  padding-right: 1.25vw;
+  padding-top: 2.2556vh;
+  padding-bottom: 2.2556vh;
+  background-color: @dy-cinema;
+  overflow: hidden;
+}
+
+.dy-civ-nav-col {
+  width: 5.2083vw;
+  align-items: center;
+  justify-content: center;
+}
+
+.dy-civ-nav-btn {
+  width: 4.1667vw;
+  height: 4.1667vw;
+  border-radius: 2.0833vw;
+  background-color: rgba(255, 255, 255, 0.12);
+  align-items: center;
+  justify-content: center;
+}
+
+.dy-civ-nav-icon {
+  width: 1.875vw;
+  height: 1.875vw;
+}
+
+.dy-civ-img-wrap {
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0px; /* px-keep: zero */
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-left: 1.0417vw;
+  padding-right: 1.0417vw;
+  background-color: @dy-cinema;
+  overflow: hidden;
+}
+
+.dy-civ-img {
+  width: 100%;
+  height: 100%;
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0px; /* px-keep: zero */
+  background-color: @dy-cinema;
 }
 
 /* ==================== Douyin Web QR Login & SMS MFA Page ==================== */
@@ -2846,9 +3013,45 @@
   }
 }
 
-@keyframes dyDrawerIn {
+@keyframes dyTheaterShiftOpen {
+  from {
+    transform: translateX(208px);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes dyTheaterShiftClose {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(208px);
+  }
+}
+
+@keyframes dyStageLeftFadeIn {
   from {
     opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes dyToolsFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes dyDrawerIn {
+  from {
+    opacity: 1;
     transform: translateX(120px);
   }
   to {
@@ -2864,7 +3067,7 @@
   }
   to {
     opacity: 0;
-    transform: translateX(120px);
+    transform: translateX(208px);
   }
 }
 
@@ -2940,6 +3143,34 @@
   animation-fill-mode: forwards;
 }
 
+.dy-theater-open {
+  animation-name: dyTheaterShiftOpen;
+  animation-duration: 220ms;
+  animation-timing-function: ease-out;
+  animation-fill-mode: forwards;
+}
+
+.dy-theater-close {
+  animation-name: dyTheaterShiftClose;
+  animation-duration: 200ms;
+  animation-timing-function: ease-out;
+  animation-fill-mode: forwards;
+}
+
+.dy-stage-left-in {
+  animation-name: dyStageLeftFadeIn;
+  animation-duration: 160ms;
+  animation-timing-function: ease-out;
+  animation-fill-mode: forwards;
+}
+
+.dy-tools-in {
+  animation-name: dyToolsFadeIn;
+  animation-duration: 160ms;
+  animation-timing-function: ease-out;
+  animation-fill-mode: forwards;
+}
+
 .dy-drawer-in {
   animation-name: dyDrawerIn;
   animation-duration: 220ms;
@@ -2949,8 +3180,8 @@
 
 .dy-drawer-out {
   animation-name: dyDrawerOut;
-  animation-duration: 170ms;
-  animation-timing-function: ease-in;
+  animation-duration: 200ms;
+  animation-timing-function: ease-out;
   animation-fill-mode: forwards;
 }
 
@@ -3514,6 +3745,600 @@
 
 .dy-pt-root-live {
   background-color: rgba(0, 0, 0, 0);
+}
+
+.dy-pt-root-native {
+  flex-direction: column;
+}
+
+/* ==================== SpaceX (568x1210) Rotated Landscape Shell ==================== */
+.dy-app-root {
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0%;
+  overflow: hidden;
+  background-color: @dy-cinema;
+}
+
+.dy-app-root-live {
+  background-color: rgba(0, 0, 0, 0);
+}
+
+.dy-app-root-rot {
+  flex-grow: 0;
+  flex-shrink: 0;
+  flex-basis: auto;
+  overflow: hidden;
+  background-color: @dy-cinema;
+}
+
+.dy-app-inner {
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0%;
+  overflow: hidden;
+}
+
+.dy-app-inner-rot {
+  flex-grow: 0;
+  flex-shrink: 0;
+  flex-basis: auto;
+  overflow: hidden;
+}
+
+.dy-sx-picker-page {
+  width: 1210px;
+  height: 568px;
+  padding-top: 24px;
+  padding-right: 48px;
+  padding-bottom: 24px;
+  padding-left: 48px;
+}
+
+.dy-sx-picker-head {
+  margin-bottom: 26px;
+}
+
+.dy-sx-picker-logo {
+  width: 11.27vw;
+  height: 11.27vw;
+  margin-bottom: 12px;
+}
+
+.dy-sx-picker-title {
+  font-size: 6.338vw;
+  line-height: 7.746vw;
+}
+
+.dy-sx-picker-sub {
+  font-size: 3.169vw;
+  line-height: 4.225vw;
+  margin-top: 8px;
+}
+
+.dy-sx-picker-card {
+  width: 500px;
+  padding-top: 28px;
+  padding-right: 32px;
+  padding-bottom: 28px;
+  padding-left: 32px;
+  border-radius: 20px;
+  margin-left: 16px;
+  margin-right: 16px;
+}
+
+.dy-sx-picker-card-top {
+  margin-bottom: 16px;
+}
+
+.dy-sx-picker-card-title {
+  font-size: 4.93vw;
+  line-height: 6.338vw;
+}
+
+.dy-sx-picker-badge {
+  padding-top: 4px;
+  padding-right: 14px;
+  padding-bottom: 4px;
+  padding-left: 14px;
+  border-radius: 14px;
+}
+
+.dy-sx-picker-badge-text {
+  font-size: 2.817vw;
+  line-height: 3.873vw;
+}
+
+.dy-sx-picker-desc-box {
+  height: 84px;
+}
+
+.dy-sx-picker-card-desc {
+  font-size: 3.169vw;
+  line-height: 4.401vw;
+}
+
+.dy-sx-picker-card-rec {
+  font-size: 3.169vw;
+  line-height: 4.401vw;
+  margin-top: 6px;
+}
+
+.dy-sx-picker-card-warn {
+  font-size: 3.169vw;
+  line-height: 4.401vw;
+  margin-top: 6px;
+}
+
+.dy-sx-picker-card-cta {
+  margin-top: 24px;
+  height: 58px;
+  border-radius: 14px;
+}
+
+.dy-sx-picker-cta-text {
+  font-size: 3.521vw;
+  line-height: 4.577vw;
+}
+
+.dy-sx-notice-page {
+  width: 1210px;
+  height: 568px;
+  padding-top: 24px;
+  padding-right: 48px;
+  padding-bottom: 24px;
+  padding-left: 48px;
+}
+
+.dy-sx-splash {
+  width: 1210px;
+  height: 568px;
+}
+
+.dy-sx-page {
+  width: 1210px;
+  height: 568px;
+}
+
+.dy-sx-rail {
+  width: 120px;
+  height: 568px;
+  padding-top: 22px;
+  padding-bottom: 22px;
+  padding-left: 36px;
+  padding-right: 5px;
+  align-items: flex-start;
+}
+
+.dy-sx-brand {
+  width: 78px;
+  height: 54px;
+  margin-bottom: 18px;
+  padding-left: 6px;
+  flex-direction: row;
+  align-items: center;
+}
+
+.dy-sx-brand-logo {
+  width: 4.93vw;
+  height: 4.93vw;
+}
+
+.dy-sx-brand-name {
+  font-size: 2.817vw;
+  line-height: 3.521vw;
+  margin-left: 6px;
+}
+
+.dy-sx-nav-item {
+  width: 78px;
+  height: 56px;
+  margin-bottom: 12px;
+  padding-left: 8px;
+  padding-right: 4px;
+  border-radius: 12px;
+  flex-direction: row;
+  align-items: center;
+}
+
+.dy-sx-nav-icon {
+  width: 3.87vw;
+  height: 3.87vw;
+}
+
+.dy-sx-nav-label {
+  font-size: 2.465vw;
+  line-height: 3.169vw;
+  margin-left: 6px;
+}
+
+.dy-sx-stage-desc {
+  font-size: 2.4vw;
+  line-height: 3.3vw;
+}
+
+.dy-sx-stage-left {
+  padding-top: 18px;
+  padding-bottom: 18px;
+  padding-left: 16px;
+  padding-right: 12px;
+  justify-content: space-between;
+}
+
+.dy-sx-stage-right {
+  padding-top: 18px;
+  padding-bottom: 18px;
+  padding-left: 6px;
+  padding-right: 12px;
+}
+
+.dy-sx-stage-right-compact {
+  padding-left: 0px; /* px-keep: zero */
+  padding-right: 0px; /* px-keep: zero */
+}
+
+.dy-sx-act-col {
+  width: 72px;
+}
+
+.dy-sx-stage-tag {
+  height: 36px;
+  padding-left: 14px;
+  padding-right: 14px;
+  border-radius: 18px;
+}
+
+.dy-sx-stage-tag-text {
+  font-size: 2.25vw;
+  line-height: 2.9vw;
+}
+
+.dy-sx-stage-author-row {
+  margin-bottom: 8px;
+  align-items: center;
+}
+
+.dy-sx-stage-author-btn {
+  height: 38px;
+}
+
+.dy-sx-stage-author {
+  font-size: 2.8vw;
+  line-height: 3.5vw;
+}
+
+.dy-sx-stage-follow {
+  height: 34px;
+  padding-left: 14px;
+  padding-right: 14px;
+  border-radius: 17px;
+  margin-left: 8px;
+}
+
+.dy-sx-stage-follow-text {
+  font-size: 2.2vw;
+  line-height: 2.8vw;
+}
+
+.dy-sx-stage-desc-box {
+  height: 108px;
+  margin-top: 4px;
+  margin-bottom: 6px;
+  overflow: hidden;
+}
+
+.dy-sx-stage-meta {
+  font-size: 2.1vw;
+  line-height: 2.7vw;
+  margin-top: 4px;
+}
+
+.dy-sx-act-avatar {
+  width: 8.80vw;
+  height: 8.80vw;
+  border-radius: 4.40vw;
+  margin-bottom: 14px;
+}
+
+.dy-sx-act-avatar-img {
+  width: 8.10vw;
+  height: 8.10vw;
+  border-radius: 4.05vw;
+}
+
+.dy-sx-act-btn {
+  width: 70px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  margin-bottom: 10px;
+}
+
+.dy-sx-act-icon {
+  width: 5.28vw;
+  height: 5.28vw;
+}
+
+.dy-sx-act-count {
+  font-size: 2.15vw;
+  line-height: 2.75vw;
+  margin-top: 3px;
+}
+
+.dy-sx-orient-btn {
+  width: 10.92vw;
+  height: 10.92vw;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  padding-left: 4px;
+  padding-right: 4px;
+  border-radius: 5.46vw;
+  margin-bottom: 18px;
+}
+
+.dy-sx-orient-icon {
+  width: 3.87vw;
+  height: 3.87vw;
+  margin-right: 0px; /* px-keep: zero */
+}
+
+.dy-sx-orient-text {
+  font-size: 2.15vw;
+  line-height: 2.75vw;
+  margin-top: 3px;
+}
+
+.dy-sx-switcher {
+  width: 9.86vw;
+  height: 19.72vw;
+  border-radius: 4.93vw;
+}
+
+.dy-sx-sw-btn {
+  width: 9.86vw;
+  height: 9.86vw;
+}
+
+.dy-sx-sw-div {
+  width: 30px;
+}
+
+.dy-sx-sw-icon {
+  width: 3.87vw;
+  height: 3.87vw;
+}
+
+/* SpaceX Landscape Comment Drawer */
+.dy-sx-drawer-head {
+  height: 54px;
+  padding-left: 16px;
+  padding-right: 14px;
+}
+
+.dy-sx-dtab {
+  height: 44px;
+  margin-right: 18px;
+}
+
+.dy-sx-dtab-text {
+  font-size: 2.6vw;
+  line-height: 3.3vw;
+}
+
+.dy-sx-drawer-close {
+  width: 6.34vw;
+  height: 6.34vw;
+  border-radius: 3.17vw;
+}
+
+.dy-sx-drawer-close-icon {
+  width: 3.17vw;
+  height: 3.17vw;
+}
+
+.dy-sx-cmt-item {
+  padding-top: 12px;
+  padding-bottom: 12px;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+.dy-sx-cmt-avatar {
+  width: 6.34vw;
+  height: 6.34vw;
+  border-radius: 3.17vw;
+  margin-right: 10px;
+}
+
+.dy-sx-cmt-nick {
+  font-size: 2.25vw;
+  line-height: 2.85vw;
+}
+
+.dy-sx-cmt-heart {
+  width: 3.17vw;
+  height: 3.17vw;
+}
+
+.dy-sx-cmt-digg {
+  font-size: 2.15vw;
+  line-height: 2.75vw;
+  margin-left: 4px;
+}
+
+.dy-sx-cmt-body {
+  font-size: 2.45vw;
+  line-height: 3.35vw;
+  margin-top: 4px;
+}
+
+.dy-sx-cmt-meta {
+  font-size: 2.05vw;
+  line-height: 2.65vw;
+  margin-top: 4px;
+}
+
+.dy-sx-cmt-reply-text {
+  font-size: 2.15vw;
+  line-height: 2.75vw;
+}
+
+/* SpaceX Native Portrait (568x1210) Readability & Action Rail */
+.dy-sx-pt-topicon {
+  width: 4.58vw;
+  height: 4.58vw;
+}
+
+.dy-sx-pt-toptitle {
+  font-size: 3.3vw;
+  line-height: 4.2vw;
+}
+
+.dy-sx-pt-orient-btn {
+  height: 38px;
+  padding-left: 12px;
+  padding-right: 12px;
+  border-radius: 19px;
+  margin-left: 14px;
+}
+
+.dy-sx-pt-orient-icon {
+  width: 3.17vw;
+  height: 3.17vw;
+  margin-right: 5px;
+}
+
+.dy-sx-pt-orient-text {
+  font-size: 2.45vw;
+  line-height: 3.1vw;
+}
+
+.dy-sx-pt-info {
+  padding-left: 16px;
+  padding-right: 16px;
+  padding-top: 6px;
+  padding-bottom: 10px;
+  justify-content: flex-end;
+}
+
+.dy-sx-pt-info-head {
+  margin-bottom: 6px;
+}
+
+.dy-sx-pt-author-btn {
+  height: 4.8vw;
+}
+
+.dy-sx-pt-desc-box {
+  height: 10.5vw;
+  overflow: hidden;
+}
+
+.dy-sx-pt-author {
+  font-size: 3.15vw;
+  line-height: 4.2vw;
+}
+
+.dy-sx-pt-desc {
+  font-size: 2.75vw;
+  line-height: 3.7vw;
+}
+
+.dy-sx-pt-nav-text {
+  font-size: 3.0vw;
+  line-height: 3.8vw;
+}
+
+.dy-sx-pt-act-col {
+  width: 104px;
+  padding-bottom: 44px;
+  padding-right: 12px;
+}
+
+.dy-sx-pt-avatar-wrap {
+  margin-bottom: 16px;
+}
+
+.dy-sx-pt-avatar-btn {
+  width: 10.21vw;
+  height: 10.21vw;
+  border-radius: 5.11vw;
+}
+
+.dy-sx-pt-avatar-img {
+  width: 9.15vw;
+  height: 9.15vw;
+  border-radius: 4.58vw;
+}
+
+.dy-sx-pt-follow-badge {
+  width: 4.58vw;
+  height: 4.58vw;
+  margin-top: -1.94vw;
+  border-radius: 2.29vw;
+  border-width: 2px; /* px-keep: hairline */
+  border-style: solid;
+  border-color: @dy-cinema;
+}
+
+.dy-sx-pt-follow-badge-on {
+  width: 8.80vw;
+  height: 4.22vw;
+  margin-top: -1.58vw;
+  border-radius: 2.11vw;
+  border-width: 1px; /* px-keep: hairline */
+  border-style: solid;
+  border-color: rgba(255, 255, 255, 0.28);
+  background-color: rgba(32, 34, 44, 0.88);
+}
+
+.dy-sx-pt-follow-badge-text {
+  font-size: 3.17vw;
+  line-height: 3.52vw;
+  font-weight: 700;
+}
+
+.dy-sx-pt-follow-badge-text-on {
+  font-size: 2.11vw;
+  line-height: 2.64vw;
+  font-weight: 600;
+}
+
+.dy-sx-pt-act-capsule {
+  width: 88px;
+  padding-top: 12px;
+  padding-bottom: 12px;
+  padding-left: 4px;
+  padding-right: 4px;
+  border-radius: 34px;
+}
+
+.dy-sx-pt-act-btn {
+  width: 80px;
+  margin-bottom: 14px;
+}
+
+.dy-sx-pt-act-icon {
+  width: 5.28vw;
+  height: 5.28vw;
+}
+
+.dy-sx-pt-act-text {
+  font-size: 2.35vw;
+  line-height: 3.0vw;
+  margin-top: 4px;
+}
+
+.dy-sx-retry-btn {
+  height: 44px;
+  padding-left: 24px;
+  padding-right: 24px;
+  border-radius: 22px;
+  margin-top: 16px;
+}
+
+.dy-sx-retry-text {
+  font-size: 2.82vw;
+  line-height: 3.52vw;
 }
 
 .dy-pt-slot {
@@ -5440,6 +6265,24 @@
   color: @dy-gold;
 }
 
+.dy-pt-set-note {
+  font-size: 1.0417vw;
+  line-height: 1.4063vw;
+  color: @dy-text-50;
+  margin-top: 0.2083vw;
+  margin-right: 1.25vw;
+  margin-bottom: 0.4167vw;
+  margin-left: 1.25vw;
+}
+
+.dy-pt-set-status-ok {
+  color: @dy-cyan;
+}
+
+.dy-pt-set-status-off {
+  color: @dy-text-50;
+}
+
 /* Portrait Sponsor QR Modal */
 .dy-pt-sponsor-body {
   flex-grow: 1;
@@ -5503,6 +6346,104 @@
   line-height: 1.7708vw;
   font-weight: 700;
   color: #161823;
+}
+
+/* ==================== Comment Image Viewer (Portrait) ==================== */
+.dy-pt-civ-badge {
+  height: 2.9167vw;
+  padding-left: 0.7292vw;
+  padding-right: 0.7292vw;
+  border-radius: 1.4583vw;
+  background-color: rgba(255, 255, 255, 0.12);
+  align-items: center;
+  justify-content: center;
+}
+
+.dy-pt-civ-badge-txt {
+  font-size: 1.1458vw;
+  line-height: 1.4583vw;
+  font-weight: 600;
+  color: @dy-text-90;
+}
+
+.dy-pt-civ-stage {
+  width: 100%;
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0px; /* px-keep: zero */
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-left: 0.8333vw;
+  padding-right: 0.8333vw;
+  padding-top: 1.25vw;
+  padding-bottom: 1.25vw;
+  background-color: @dy-cinema;
+  overflow: hidden;
+}
+
+.dy-pt-civ-frame {
+  width: 100%;
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0px; /* px-keep: zero */
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background-color: @dy-cinema;
+  overflow: hidden;
+}
+
+.dy-pt-civ-img {
+  width: 100%;
+  height: 100%;
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0px; /* px-keep: zero */
+  background-color: @dy-cinema;
+}
+
+.dy-pt-civ-status {
+  font-size: 1.0938vw;
+  line-height: 1.4583vw;
+  color: @dy-text-50;
+  text-align: center;
+  margin-top: 0.8333vw;
+}
+
+.dy-pt-civ-foot {
+  width: 100%;
+  height: 5.8333vw;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: 1.6667vw;
+  padding-right: 1.6667vw;
+  background-color: @dy-bar;
+  border-top-width: 1px; /* px-keep: hairline */
+  border-top-style: solid;
+  border-top-color: @dy-line;
+}
+
+.dy-pt-civ-nav-btn {
+  width: 4.1667vw;
+  height: 4.1667vw;
+  border-radius: 2.0833vw;
+  background-color: rgba(255, 255, 255, 0.12);
+  align-items: center;
+  justify-content: center;
+}
+
+.dy-pt-civ-nav-icon {
+  width: 1.875vw;
+  height: 1.875vw;
+}
+
+.dy-pt-civ-counter {
+  font-size: 1.3021vw;
+  line-height: 1.6667vw;
+  font-weight: 700;
+  color: @dy-text;
 }
 
 .dy-pt-set-foot {
@@ -5902,6 +6843,403 @@
   margin-top: 1.25vw;
 }
 
+/* ==================== DM Inline Emoji & Picker Panel (Landscape + Portrait) ==================== */
+.dy-msg-rich {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.dy-msg-rich-txt {
+  font-size: 1.1979vw;
+  line-height: 1.6667vw;
+  color: @dy-text-90;
+}
+
+.dy-msg-emoji {
+  width: 1.6667vw;
+  height: 1.6667vw;
+  margin-left: 0.1563vw;
+  margin-right: 0.1563vw;
+}
+
+.dy-msg-emo-btn {
+  width: 3.3333vw;
+  height: 3.3333vw;
+  border-radius: 1.6667vw;
+  background-color: @dy-card;
+  align-items: center;
+  justify-content: center;
+  margin-left: 0.625vw;
+  flex-shrink: 0;
+}
+
+.dy-msg-emo-btn-on {
+  background-color: @dy-rose-soft;
+}
+
+.dy-msg-emo-btn-icon {
+  width: 1.875vw;
+  height: 1.875vw;
+}
+
+.dy-msg-emo-panel {
+  height: 41.3534vh;
+  background-color: @dy-surface;
+  border-top-width: 1px; /* px-keep: hairline */
+  border-top-style: solid;
+  border-top-color: @dy-line;
+  flex-direction: column;
+  padding-left: 0.8333vw;
+  padding-right: 0.8333vw;
+  padding-top: 0.7519vh;
+  padding-bottom: 0.7519vh;
+  flex-shrink: 0;
+}
+
+.dy-msg-emo-bar {
+  height: 8.2707vh;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.7519vh;
+  flex-shrink: 0;
+}
+
+.dy-msg-emo-tabs {
+  flex-direction: row;
+  align-items: center;
+}
+
+.dy-msg-emo-tab {
+  height: 7.5188vh;
+  padding-left: 0.9375vw;
+  padding-right: 0.9375vw;
+  border-radius: 3.7594vh;
+  background-color: rgba(255, 255, 255, 0.06);
+  align-items: center;
+  justify-content: center;
+  margin-right: 0.5208vw;
+}
+
+.dy-msg-emo-tab-on {
+  background-color: @dy-rose-soft;
+}
+
+.dy-msg-emo-tab-txt {
+  font-size: 0.9375vw;
+  line-height: 1.25vw;
+  color: @dy-text-70;
+}
+
+.dy-msg-emo-tab-txt-on {
+  color: @dy-text;
+  font-weight: 600;
+}
+
+.dy-msg-emo-scroll {
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0px; /* px-keep: zero */
+}
+
+.dy-msg-emo-pg {
+  height: 7.5188vh;
+  padding-left: 0.7292vw;
+  padding-right: 0.7292vw;
+  border-radius: 3.7594vh;
+  background-color: @dy-card;
+  align-items: center;
+  justify-content: center;
+  margin-left: 0.5208vw;
+}
+
+.dy-msg-emo-pg-txt {
+  font-size: 0.9375vw;
+  line-height: 1.25vw;
+  color: @dy-text-90;
+}
+
+.dy-msg-emo-grid {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  align-items: center;
+}
+
+.dy-msg-emo-cell {
+  width: 6.0vw;
+  height: 3.3333vw;
+  border-radius: 0.5208vw;
+  align-items: center;
+  justify-content: center;
+}
+
+.dy-msg-emo-img {
+  width: 2.5vw;
+  height: 2.5vw;
+}
+
+.dy-msg-emo-fb {
+  font-size: 0.8854vw;
+  line-height: 1.1979vw;
+  color: @dy-text-50;
+  lines: 1;
+}
+
+.dy-msg-fav-grid {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  align-items: center;
+}
+
+.dy-msg-fav-cell {
+  width: 6.6667vw;
+  height: 6.6667vw;
+  border-radius: 0.625vw;
+  background-color: @dy-card;
+  align-items: center;
+  justify-content: center;
+  margin-right: 0.625vw;
+  margin-bottom: 0.625vw;
+}
+
+.dy-msg-fav-img {
+  width: 5.8333vw;
+  height: 5.8333vw;
+  border-radius: 0.4167vw;
+}
+
+.dy-msg-fav-fb {
+  font-size: 0.8333vw;
+  line-height: 1.1458vw;
+  color: @dy-text-50;
+  text-align: center;
+  lines: 1;
+}
+
+.dy-msg-fav-more {
+  height: 8.2707vh;
+  border-radius: 4.1353vh;
+  background-color: @dy-card;
+  align-items: center;
+  justify-content: center;
+  margin-top: 0.7519vh;
+  margin-bottom: 0.7519vh;
+}
+
+.dy-msg-fav-more-txt {
+  font-size: 0.9375vw;
+  line-height: 1.25vw;
+  color: @dy-text-70;
+}
+
+.dy-msg-emo-empty {
+  padding-top: 3.7594vh;
+  padding-bottom: 3.7594vh;
+  align-items: center;
+  justify-content: center;
+}
+
+.dy-pt-msg-rich {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.dy-pt-msg-rich-txt {
+  font-size: 1.3021vw;
+  line-height: 1.7708vw;
+  color: @dy-text;
+}
+
+.dy-pt-msg-emoji {
+  width: 1.6667vw;
+  height: 1.6667vw;
+  margin-left: 0.1563vw;
+  margin-right: 0.1563vw;
+}
+
+.dy-pt-emo-btn {
+  width: 3.3333vw;
+  height: 3.3333vw;
+  border-radius: 1.6667vw;
+  background-color: @dy-card;
+  align-items: center;
+  justify-content: center;
+  margin-left: 0.4167vw;
+  flex-shrink: 0;
+}
+
+.dy-pt-emo-btn-on {
+  background-color: @dy-rose-soft;
+}
+
+.dy-pt-emo-btn-icon {
+  width: 1.875vw;
+  height: 1.875vw;
+}
+
+.dy-pt-emo-panel {
+  height: 27.0833vw;
+  background-color: @dy-bar;
+  border-top-width: 1px; /* px-keep: hairline */
+  border-top-style: solid;
+  border-top-color: @dy-line;
+  flex-direction: column;
+  padding-left: 0.8333vw;
+  padding-right: 0.8333vw;
+  padding-top: 0.625vw;
+  padding-bottom: 0.625vw;
+  flex-shrink: 0;
+}
+
+.dy-pt-emo-bar {
+  height: 3.3333vw;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.5208vw;
+  flex-shrink: 0;
+}
+
+.dy-pt-emo-tabs {
+  flex-direction: row;
+  align-items: center;
+}
+
+.dy-pt-emo-tab {
+  height: 2.7083vw;
+  padding-left: 0.9375vw;
+  padding-right: 0.9375vw;
+  border-radius: 1.3542vw;
+  background-color: rgba(255, 255, 255, 0.06);
+  align-items: center;
+  justify-content: center;
+  margin-right: 0.4167vw;
+}
+
+.dy-pt-emo-tab-on {
+  background-color: @dy-rose-soft;
+}
+
+.dy-pt-emo-tab-txt {
+  font-size: 1.0417vw;
+  line-height: 1.3542vw;
+  color: @dy-text-70;
+}
+
+.dy-pt-emo-tab-txt-on {
+  color: @dy-text;
+  font-weight: 600;
+}
+
+.dy-pt-emo-scroll {
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0px; /* px-keep: zero */
+}
+
+.dy-pt-emo-pg {
+  height: 2.7083vw;
+  padding-left: 0.7292vw;
+  padding-right: 0.7292vw;
+  border-radius: 1.3542vw;
+  background-color: @dy-card;
+  align-items: center;
+  justify-content: center;
+  margin-left: 0.4167vw;
+}
+
+.dy-pt-emo-pg-txt {
+  font-size: 0.9896vw;
+  line-height: 1.3021vw;
+  color: @dy-text-90;
+}
+
+.dy-pt-emo-grid {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  align-items: center;
+}
+
+.dy-pt-emo-cell {
+  width: 4.1667vw;
+  height: 4.1667vw;
+  border-radius: 0.625vw;
+  align-items: center;
+  justify-content: center;
+}
+
+.dy-pt-emo-img {
+  width: 2.7083vw;
+  height: 2.7083vw;
+}
+
+.dy-pt-emo-fb {
+  font-size: 0.9375vw;
+  line-height: 1.25vw;
+  color: @dy-text-50;
+  lines: 1;
+}
+
+.dy-pt-fav-grid {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  align-items: center;
+}
+
+.dy-pt-fav-cell {
+  width: 6.0417vw;
+  height: 6.0417vw;
+  border-radius: 0.7292vw;
+  background-color: @dy-card;
+  align-items: center;
+  justify-content: center;
+  margin-right: 0.4167vw;
+  margin-bottom: 0.625vw;
+}
+
+.dy-pt-fav-img {
+  width: 5.2083vw;
+  height: 5.2083vw;
+  border-radius: 0.5208vw;
+}
+
+.dy-pt-fav-fb {
+  font-size: 0.8854vw;
+  line-height: 1.1979vw;
+  color: @dy-text-50;
+  text-align: center;
+  lines: 1;
+}
+
+.dy-pt-fav-more {
+  height: 3.125vw;
+  border-radius: 1.5625vw;
+  background-color: @dy-card;
+  align-items: center;
+  justify-content: center;
+  margin-top: 0.4167vw;
+  margin-bottom: 0.625vw;
+}
+
+.dy-pt-fav-more-txt {
+  font-size: 1.0417vw;
+  line-height: 1.3542vw;
+  color: @dy-text-70;
+}
+
+.dy-pt-emo-empty {
+  padding-top: 2.6042vw;
+  padding-bottom: 2.6042vw;
+  align-items: center;
+  justify-content: center;
+}
+
 .dy-pt-key-btn {
   width: 7.5vw;
   height: 4.375vw;
@@ -6108,4 +7446,2719 @@
 
 .dy-msg-read-txt-dim {
   color: @dy-text-35;
+}
+/* ==================== SpaceX Comprehensive Scaling Overrides ==================== */
+/* SpaceX physical viewport is 568x1210 => 1vw = 5.68px, 1vh = 12.10px.
+ * All heights/paddings/margins/radius use px for exact layout geometry;
+ * all font-size/line-height use vw; all square icons/avatars/QR boxes use vw x vw. */
+
+/* --- Landscape Idle / Error Overlay --- */
+.dy-sx-idle-logo {
+  width: 9.86vw;
+  height: 9.86vw;
+  margin-bottom: 14px;
+}
+
+.dy-sx-idle-title {
+  font-size: 3.17vw;
+  line-height: 4.23vw;
+}
+
+.dy-sx-idle-sub {
+  font-size: 2.29vw;
+  line-height: 3.17vw;
+  margin-top: 8px;
+}
+
+/* --- Landscape Splash --- */
+.dy-sx-splash-logo {
+  width: 14.08vw;
+  height: 14.08vw;
+  margin-bottom: 18px;
+}
+
+.dy-sx-splash-slogan {
+  font-size: 4.23vw;
+  line-height: 5.28vw;
+}
+
+.dy-sx-splash-status {
+  font-size: 2.46vw;
+  line-height: 3.35vw;
+  margin-top: 12px;
+}
+
+.dy-sx-splash-actions {
+  margin-top: 24px;
+}
+
+/* --- Landscape Comment Drawer Rich Text / Sticker / Photos / Foot / Share / Rel --- */
+.dy-sx-cmt-rich-txt {
+  font-size: 2.45vw;
+  line-height: 3.35vw;
+}
+
+.dy-sx-cmt-emoji {
+  width: 3.87vw;
+  height: 3.87vw;
+  margin-left: 2px;
+  margin-right: 2px;
+}
+
+.dy-sx-cmt-sticker {
+  width: 18.0vw;
+  height: 18.0vw;
+  margin-top: 6px;
+}
+
+.dy-sx-cmt-photo {
+  width: 15.0vw;
+  height: 15.0vw;
+  border-radius: 8px;
+  margin-top: 6px;
+  margin-right: 6px;
+}
+
+.dy-sx-reply-box {
+  margin-top: 6px;
+  padding-left: 10px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  padding-right: 8px;
+  border-radius: 8px;
+}
+
+.dy-sx-reply-item {
+  margin-bottom: 6px;
+}
+
+.dy-sx-rel-card {
+  padding-top: 10px;
+  padding-bottom: 10px;
+  padding-left: 14px;
+  padding-right: 14px;
+}
+
+.dy-sx-rel-thumb {
+  width: 108px;
+  height: 68px;
+  border-radius: 8px;
+  margin-right: 10px;
+}
+
+.dy-sx-rel-title {
+  font-size: 2.35vw;
+  line-height: 3.17vw;
+}
+
+.dy-sx-rel-author {
+  font-size: 2.05vw;
+  line-height: 2.64vw;
+  margin-top: 4px;
+}
+
+.dy-sx-share-notice {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  padding-left: 14px;
+  padding-right: 14px;
+}
+
+.dy-sx-share-notice-text {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+}
+
+.dy-sx-share-search-row {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  padding-left: 14px;
+  padding-right: 14px;
+}
+
+.dy-sx-share-search-box {
+  height: 40px;
+  border-radius: 20px;
+  padding-left: 12px;
+  padding-right: 10px;
+}
+
+.dy-sx-share-search-hit {
+  height: 40px;
+}
+
+.dy-sx-share-search-icon {
+  width: 3.17vw;
+  height: 3.17vw;
+  margin-right: 8px;
+}
+
+.dy-sx-share-search-text {
+  font-size: 2.46vw;
+  line-height: 3.17vw;
+}
+
+.dy-sx-share-clear {
+  width: 5.28vw;
+  height: 5.28vw;
+  border-radius: 2.64vw;
+}
+
+.dy-sx-share-clear-icon {
+  width: 2.82vw;
+  height: 2.82vw;
+}
+
+.dy-sx-share-row {
+  padding-top: 10px;
+  padding-bottom: 10px;
+  padding-left: 14px;
+  padding-right: 14px;
+}
+
+.dy-sx-share-avatar {
+  width: 7.04vw;
+  height: 7.04vw;
+  border-radius: 3.52vw;
+  margin-right: 10px;
+}
+
+.dy-sx-share-name {
+  font-size: 2.46vw;
+  line-height: 3.17vw;
+}
+
+.dy-sx-share-sub {
+  font-size: 2.11vw;
+  line-height: 2.82vw;
+  margin-top: 2px;
+}
+
+.dy-sx-share-btn {
+  height: 34px;
+  padding-left: 16px;
+  padding-right: 16px;
+  border-radius: 17px;
+}
+
+.dy-sx-share-btn-text {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+}
+
+.dy-sx-share-foot {
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.dy-sx-share-foot-text {
+  font-size: 2.11vw;
+  line-height: 2.82vw;
+}
+
+/* --- Landscape Top-Level Modals (exact 1210x568) --- */
+.dy-sx-login-page {
+  width: 1210px;
+  height: 568px;
+}
+
+.dy-sx-login-card {
+  width: 880px;
+  height: 440px;
+  border-radius: 22px;
+  padding-left: 44px;
+  padding-right: 44px;
+  padding-top: 32px;
+  padding-bottom: 32px;
+}
+
+.dy-sx-qr-box {
+  width: 52.0vw;
+  height: 52.0vw;
+  border-radius: 18px;
+  padding-top: 12px;
+  padding-right: 12px;
+  padding-bottom: 12px;
+  padding-left: 12px;
+}
+
+.dy-sx-qr-img {
+  width: 47.5vw;
+  height: 47.5vw;
+}
+
+.dy-sx-login-side {
+  padding-left: 40px;
+}
+
+.dy-sx-login-logo {
+  width: 7.75vw;
+  height: 7.75vw;
+  margin-right: 12px;
+}
+
+.dy-sx-login-title {
+  font-size: 4.58vw;
+  line-height: 5.63vw;
+}
+
+.dy-sx-login-status {
+  font-size: 2.82vw;
+  line-height: 3.70vw;
+  margin-top: 16px;
+}
+
+.dy-sx-login-hint {
+  font-size: 2.29vw;
+  line-height: 3.17vw;
+  margin-top: 8px;
+}
+
+.dy-sx-login-btns {
+  margin-top: 26px;
+}
+
+.dy-sx-code-box {
+  width: 280px;
+  height: 58px;
+  border-radius: 14px;
+  margin-top: 16px;
+}
+
+.dy-sx-code-text {
+  font-size: 4.23vw;
+  line-height: 5.28vw;
+}
+
+.dy-sx-keypad-grid {
+  width: 300px;
+  margin-left: 32px;
+}
+
+.dy-sx-key-btn {
+  width: 88px;
+  height: 58px;
+  border-radius: 12px;
+  margin-bottom: 10px;
+}
+
+.dy-sx-key-text {
+  font-size: 3.52vw;
+  line-height: 4.23vw;
+}
+
+.dy-sx-sponsor-page {
+  width: 1210px;
+  height: 568px;
+}
+
+.dy-sx-sponsor-card {
+  width: 860px;
+  height: 420px;
+  border-radius: 22px;
+  padding-left: 44px;
+  padding-right: 44px;
+  padding-top: 30px;
+  padding-bottom: 30px;
+}
+
+.dy-sx-sponsor-qr-box {
+  width: 48.0vw;
+  height: 48.0vw;
+  border-radius: 18px;
+  padding-top: 10px;
+  padding-right: 10px;
+  padding-bottom: 10px;
+  padding-left: 10px;
+}
+
+.dy-sx-sponsor-qr-img {
+  width: 44.5vw;
+  height: 44.5vw;
+}
+
+.dy-sx-sponsor-side {
+  padding-left: 42px;
+}
+
+.dy-sx-sponsor-title {
+  font-size: 4.58vw;
+  line-height: 5.63vw;
+}
+
+.dy-sx-sponsor-slogan {
+  font-size: 2.64vw;
+  line-height: 3.70vw;
+  margin-top: 14px;
+}
+
+.dy-sx-sponsor-hint {
+  font-size: 2.29vw;
+  line-height: 3.17vw;
+  margin-top: 10px;
+}
+
+.dy-sx-sponsor-btns {
+  margin-top: 28px;
+}
+
+.dy-sx-civ-page {
+  width: 1210px;
+  height: 568px;
+}
+
+.dy-sx-civ-bar {
+  width: 1210px;
+  height: 58px;
+  padding-left: 44px;
+  padding-right: 24px;
+}
+
+.dy-sx-civ-stage {
+  padding-left: 36px;
+}
+
+.dy-sx-civ-title {
+  font-size: 3.17vw;
+  line-height: 4.05vw;
+}
+
+.dy-sx-civ-status {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+  margin-left: 14px;
+}
+
+.dy-sx-civ-badge {
+  height: 32px;
+  padding-left: 14px;
+  padding-right: 14px;
+  border-radius: 16px;
+  margin-right: 14px;
+}
+
+.dy-sx-civ-badge-text {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+}
+
+.dy-sx-civ-close {
+  width: 7.04vw;
+  height: 7.04vw;
+  border-radius: 3.52vw;
+}
+
+.dy-sx-civ-close-icon {
+  width: 3.52vw;
+  height: 3.52vw;
+}
+
+.dy-sx-civ-nav-col {
+  width: 84px;
+}
+
+.dy-sx-civ-nav-btn {
+  width: 8.80vw;
+  height: 8.80vw;
+  border-radius: 4.40vw;
+}
+
+.dy-sx-civ-nav-icon {
+  width: 4.23vw;
+  height: 4.23vw;
+}
+
+/* --- Landscape Browse Shell (1122x568 content area beside 88px rail) --- */
+.dy-sx-content {
+  height: 568px;
+}
+
+.dy-sx-toast-bar {
+  height: 38px;
+  padding-left: 20px;
+  padding-right: 20px;
+}
+
+.dy-sx-toast-text {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+}
+
+.dy-sx-topbar {
+  height: 60px;
+  padding-left: 24px;
+  padding-right: 24px;
+}
+
+.dy-sx-topbar-title {
+  font-size: 3.70vw;
+  line-height: 4.58vw;
+}
+
+.dy-sx-topbar-sub {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+  margin-left: 12px;
+}
+
+.dy-sx-btn {
+  height: 40px;
+  padding-left: 22px;
+  padding-right: 22px;
+  border-radius: 20px;
+  margin-left: 12px;
+}
+
+.dy-sx-btn-icon {
+  width: 3.17vw;
+  height: 3.17vw;
+  margin-right: 6px;
+}
+
+.dy-sx-btn-text {
+  font-size: 2.46vw;
+  line-height: 3.17vw;
+}
+
+.dy-sx-back-pill {
+  height: 38px;
+  padding-left: 16px;
+  padding-right: 18px;
+  border-radius: 19px;
+  margin-right: 14px;
+}
+
+.dy-sx-back-icon {
+  width: 3.17vw;
+  height: 3.17vw;
+  margin-right: 6px;
+}
+
+.dy-sx-back-text {
+  font-size: 2.46vw;
+  line-height: 3.17vw;
+}
+
+.dy-sx-state-text {
+  font-size: 3.35vw;
+  line-height: 4.40vw;
+}
+
+.dy-sx-state-sub {
+  font-size: 2.46vw;
+  line-height: 3.35vw;
+  margin-top: 10px;
+}
+
+.dy-sx-scroll {
+  padding-top: 16px;
+  padding-bottom: 24px;
+  padding-left: 22px;
+  padding-right: 22px;
+}
+
+.dy-sx-more-row {
+  height: 52px;
+  margin-top: 8px;
+  margin-bottom: 14px;
+}
+
+.dy-sx-more-btn {
+  width: 220px;
+  height: 42px;
+  border-radius: 21px;
+}
+
+.dy-sx-more-text {
+  font-size: 2.46vw;
+  line-height: 3.17vw;
+}
+
+/* Search Page */
+.dy-sx-search-header {
+  height: 66px;
+  padding-left: 24px;
+  padding-right: 24px;
+}
+
+.dy-sx-search-back {
+  height: 40px;
+  padding-left: 16px;
+  padding-right: 18px;
+  border-radius: 20px;
+  margin-right: 12px;
+}
+
+.dy-sx-search-box {
+  height: 44px;
+  border-radius: 22px;
+  padding-left: 18px;
+  padding-right: 12px;
+}
+
+.dy-sx-search-input-hit {
+  height: 44px;
+}
+
+.dy-sx-search-icon {
+  width: 3.35vw;
+  height: 3.35vw;
+  margin-right: 10px;
+}
+
+.dy-sx-search-ph {
+  font-size: 2.64vw;
+  line-height: 3.52vw;
+}
+
+.dy-sx-search-clear {
+  width: 5.63vw;
+  height: 5.63vw;
+  border-radius: 2.82vw;
+}
+
+.dy-sx-search-clear-icon {
+  width: 2.82vw;
+  height: 2.82vw;
+}
+
+.dy-sx-search-left {
+  height: 502px;
+  padding-top: 16px;
+  padding-bottom: 18px;
+  padding-left: 22px;
+  padding-right: 18px;
+}
+
+.dy-sx-search-right {
+  height: 502px;
+  padding-top: 16px;
+  padding-bottom: 18px;
+  padding-left: 20px;
+  padding-right: 22px;
+}
+
+.dy-sx-sec-head {
+  margin-bottom: 12px;
+}
+
+.dy-sx-sec-head-gap {
+  margin-top: 20px;
+}
+
+.dy-sx-sec-dot {
+  width: 1.41vw;
+  height: 1.41vw;
+  border-radius: 0.70vw;
+  margin-right: 8px;
+}
+
+.dy-sx-sec-title {
+  font-size: 2.82vw;
+  line-height: 3.52vw;
+}
+
+.dy-sx-sec-act {
+  height: 32px;
+  padding-left: 14px;
+  padding-right: 14px;
+  border-radius: 16px;
+}
+
+.dy-sx-sec-act-text {
+  font-size: 2.11vw;
+  line-height: 2.82vw;
+}
+
+.dy-sx-chip {
+  height: 36px;
+  padding-left: 16px;
+  padding-right: 16px;
+  margin-right: 10px;
+  margin-bottom: 10px;
+  border-radius: 18px;
+}
+
+.dy-sx-chip-text {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+}
+
+.dy-sx-hot-row {
+  padding-top: 10px;
+  padding-bottom: 10px;
+  padding-left: 6px;
+  padding-right: 6px;
+  border-radius: 8px;
+}
+
+.dy-sx-hot-rank {
+  font-size: 2.46vw;
+  line-height: 3.17vw;
+  width: 30px;
+}
+
+.dy-sx-hot-word {
+  font-size: 2.55vw;
+  line-height: 3.35vw;
+}
+
+.dy-sx-hot-tag-text {
+  font-size: 1.94vw;
+  line-height: 2.46vw;
+}
+
+.dy-sx-hot-val {
+  font-size: 2.11vw;
+  line-height: 2.82vw;
+}
+
+.dy-sx-search-subbar {
+  height: 50px;
+  padding-left: 24px;
+  padding-right: 24px;
+}
+
+.dy-sx-search-tabs {
+  height: 50px;
+}
+
+.dy-sx-search-count {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+  margin-right: 12px;
+}
+
+.dy-sx-filter-btn {
+  height: 34px;
+  padding-left: 16px;
+  padding-right: 16px;
+  border-radius: 17px;
+}
+
+.dy-sx-filter-btn-text {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+}
+
+.dy-sx-filter-panel {
+  padding-top: 10px;
+  padding-bottom: 8px;
+  padding-left: 24px;
+  padding-right: 24px;
+}
+
+.dy-sx-filter-row {
+  margin-bottom: 8px;
+}
+
+.dy-sx-filter-lbl {
+  width: 56px;
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+}
+
+.dy-sx-filter-pill {
+  height: 32px;
+  padding-left: 14px;
+  padding-right: 14px;
+  border-radius: 16px;
+  margin-right: 10px;
+}
+
+.dy-sx-filter-pill-text {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+}
+
+/* Video Grid Cards */
+.dy-sx-card {
+  margin-bottom: 16px;
+  border-radius: 12px;
+}
+
+.dy-sx-card-body {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+.dy-sx-card-title-box {
+  height: 44px;
+}
+
+.dy-sx-card-title {
+  font-size: 2.35vw;
+  line-height: 3.17vw;
+}
+
+.dy-sx-card-meta {
+  margin-top: 6px;
+}
+
+.dy-sx-card-author-box {
+  height: 24px;
+}
+
+.dy-sx-card-author {
+  font-size: 2.11vw;
+  line-height: 2.82vw;
+}
+
+.dy-sx-stat-icon {
+  width: 2.64vw;
+  height: 2.64vw;
+  margin-right: 4px;
+}
+
+.dy-sx-card-stat {
+  font-size: 2.05vw;
+  line-height: 2.64vw;
+}
+
+/* Search User Rows */
+.dy-sx-su-row {
+  padding-top: 12px;
+  padding-bottom: 12px;
+  padding-left: 16px;
+  padding-right: 16px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+}
+
+.dy-sx-su-avatar {
+  width: 9.86vw;
+  height: 9.86vw;
+  border-radius: 4.93vw;
+  margin-right: 14px;
+}
+
+.dy-sx-su-nick {
+  font-size: 2.99vw;
+  line-height: 3.87vw;
+}
+
+.dy-sx-su-verify {
+  padding-top: 2px;
+  padding-bottom: 2px;
+  padding-left: 8px;
+  padding-right: 8px;
+  border-radius: 6px;
+  margin-left: 8px;
+}
+
+.dy-sx-su-verify-text {
+  font-size: 1.94vw;
+  line-height: 2.46vw;
+}
+
+.dy-sx-su-stats {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+  margin-top: 4px;
+}
+
+.dy-sx-su-sig {
+  font-size: 2.20vw;
+  line-height: 2.90vw;
+  margin-top: 2px;
+}
+
+/* Profile Banner (Mine & Author Space) */
+.dy-sx-profile-banner {
+  height: 124px;
+  padding-left: 24px;
+  padding-right: 24px;
+}
+
+.dy-sx-profile-avatar {
+  width: 12.68vw;
+  height: 12.68vw;
+  border-radius: 6.34vw;
+  margin-right: 18px;
+}
+
+.dy-sx-profile-nick {
+  font-size: 3.87vw;
+  line-height: 4.93vw;
+}
+
+.dy-sx-profile-stats {
+  margin-top: 6px;
+}
+
+.dy-sx-profile-stat-lbl {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+  margin-right: 6px;
+}
+
+.dy-sx-profile-stat-num {
+  font-size: 2.64vw;
+  line-height: 3.35vw;
+  margin-right: 18px;
+}
+
+.dy-sx-profile-sig {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+  margin-top: 6px;
+}
+
+.dy-sx-subtabs {
+  height: 48px;
+  padding-left: 24px;
+  padding-right: 24px;
+}
+
+.dy-sx-subtab {
+  height: 48px;
+  margin-right: 28px;
+}
+
+.dy-sx-subtab-text {
+  font-size: 2.64vw;
+  line-height: 3.52vw;
+}
+
+.dy-sx-user-row {
+  padding-top: 12px;
+  padding-bottom: 12px;
+  padding-left: 16px;
+  padding-right: 16px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+}
+
+.dy-sx-user-avatar {
+  width: 8.45vw;
+  height: 8.45vw;
+  border-radius: 4.23vw;
+  margin-right: 14px;
+}
+
+.dy-sx-user-nick {
+  font-size: 2.64vw;
+  line-height: 3.52vw;
+}
+
+.dy-sx-user-sig {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+  margin-top: 3px;
+}
+
+.dy-sx-user-cta {
+  height: 34px;
+  padding-left: 16px;
+  padding-right: 16px;
+  border-radius: 17px;
+}
+
+.dy-sx-user-cta-text {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+}
+
+/* Private Messages (2-pane) */
+.dy-sx-msg-list {
+  height: 568px;
+}
+
+.dy-sx-msg-chat {
+  height: 568px;
+}
+
+.dy-sx-conv-item {
+  padding-top: 12px;
+  padding-bottom: 12px;
+  padding-left: 14px;
+  padding-right: 14px;
+}
+
+.dy-sx-conv-avatar {
+  width: 7.75vw;
+  height: 7.75vw;
+  border-radius: 3.87vw;
+  margin-right: 10px;
+}
+
+.dy-sx-conv-title {
+  font-size: 2.46vw;
+  line-height: 3.17vw;
+}
+
+.dy-sx-conv-time {
+  font-size: 1.94vw;
+  line-height: 2.46vw;
+}
+
+.dy-sx-conv-read {
+  font-size: 2.11vw;
+  line-height: 2.82vw;
+}
+
+.dy-sx-conv-last {
+  font-size: 2.11vw;
+  line-height: 2.82vw;
+  margin-top: 3px;
+}
+
+.dy-sx-conv-unread-dot {
+  width: 1.76vw;
+  height: 1.76vw;
+  border-radius: 0.88vw;
+}
+
+.dy-sx-spark-icon {
+  width: 2.82vw;
+  height: 2.82vw;
+}
+
+.dy-sx-chat-head {
+  height: 58px;
+  padding-left: 18px;
+  padding-right: 18px;
+}
+
+.dy-sx-chat-peer-avatar {
+  width: 6.34vw;
+  height: 6.34vw;
+  border-radius: 3.17vw;
+  margin-right: 10px;
+}
+
+.dy-sx-chat-peer-name {
+  font-size: 2.99vw;
+  line-height: 3.87vw;
+}
+
+.dy-sx-chat-peer-btn {
+  height: 34px;
+  padding-left: 16px;
+  padding-right: 16px;
+  border-radius: 17px;
+}
+
+.dy-sx-chat-peer-btn-text {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+}
+
+.dy-sx-msg-more-bar {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+.dy-sx-msg-more-text {
+  font-size: 2.11vw;
+  line-height: 2.82vw;
+}
+
+.dy-sx-msg-sys-text {
+  font-size: 2.11vw;
+  line-height: 2.82vw;
+}
+
+.dy-sx-msg-sender {
+  font-size: 2.11vw;
+  line-height: 2.82vw;
+}
+
+.dy-sx-msg-time {
+  font-size: 1.94vw;
+  line-height: 2.46vw;
+}
+
+.dy-sx-msg-bubble {
+  padding-top: 10px;
+  padding-bottom: 10px;
+  padding-left: 14px;
+  padding-right: 14px;
+  border-radius: 12px;
+}
+
+.dy-sx-msg-bubble-text {
+  font-size: 2.55vw;
+  line-height: 3.52vw;
+}
+
+.dy-sx-msg-rich-txt {
+  font-size: 2.55vw;
+  line-height: 3.52vw;
+}
+
+.dy-sx-msg-emoji {
+  width: 3.87vw;
+  height: 3.87vw;
+}
+
+.dy-sx-msg-input-row {
+  height: 60px;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+.dy-sx-msg-input-box {
+  height: 40px;
+  border-radius: 20px;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+.dy-sx-msg-input-text {
+  font-size: 2.46vw;
+  line-height: 3.17vw;
+}
+
+.dy-sx-msg-emo-btn {
+  width: 7.04vw;
+  height: 7.04vw;
+  border-radius: 3.52vw;
+  margin-left: 10px;
+}
+
+.dy-sx-msg-emo-btn-icon {
+  width: 4.23vw;
+  height: 4.23vw;
+}
+
+.dy-sx-msg-emo-panel {
+  height: 210px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.dy-sx-msg-emo-bar {
+  height: 38px;
+  margin-bottom: 6px;
+}
+
+.dy-sx-msg-emo-tab {
+  height: 32px;
+  border-radius: 16px;
+  padding-left: 14px;
+  padding-right: 14px;
+}
+
+.dy-sx-msg-emo-tab-txt {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+}
+
+.dy-sx-msg-emo-pg {
+  height: 32px;
+  border-radius: 16px;
+  padding-left: 14px;
+  padding-right: 14px;
+}
+
+.dy-sx-msg-emo-pg-txt {
+  font-size: 2.11vw;
+  line-height: 2.82vw;
+}
+
+.dy-sx-msg-read-txt {
+  font-size: 1.94vw;
+  line-height: 2.46vw;
+}
+
+/* Settings Page */
+.dy-sx-set-item {
+  padding-top: 14px;
+  padding-bottom: 14px;
+  padding-left: 20px;
+  padding-right: 20px;
+  margin-bottom: 12px;
+  border-radius: 14px;
+}
+
+.dy-sx-set-title {
+  font-size: 2.82vw;
+  line-height: 3.70vw;
+}
+
+.dy-sx-set-desc {
+  font-size: 2.20vw;
+  line-height: 2.99vw;
+  margin-top: 4px;
+}
+
+.dy-sx-set-val {
+  height: 36px;
+  padding-left: 18px;
+  padding-right: 18px;
+  border-radius: 18px;
+}
+
+.dy-sx-set-val-text {
+  font-size: 2.35vw;
+  line-height: 3.05vw;
+}
+
+.dy-sx-set-sec {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+  margin-top: 10px;
+  margin-bottom: 6px;
+}
+
+.dy-sx-set-note {
+  font-size: 2.11vw;
+  line-height: 2.82vw;
+  margin-bottom: 10px;
+}
+
+/* ==================== SpaceX Native Portrait (568x1210) Full Scale Overrides ==================== */
+.dy-sx-pt-idle-main {
+  padding-left: 104px;
+  align-items: center;
+  justify-content: center;
+}
+
+.dy-sx-pt-idle-logo {
+  width: 11.27vw;
+  height: 11.27vw;
+  margin-bottom: 14px;
+}
+
+.dy-sx-pt-idle-title {
+  font-size: 3.52vw;
+  line-height: 4.58vw;
+}
+
+.dy-sx-pt-idle-sub {
+  font-size: 2.46vw;
+  line-height: 3.35vw;
+  margin-top: 8px;
+}
+
+.dy-sx-pt-retry-btn {
+  height: 46px;
+  padding-left: 34px;
+  padding-right: 34px;
+  border-radius: 23px;
+  margin-top: 20px;
+}
+
+.dy-sx-pt-retry-txt {
+  font-size: 2.99vw;
+  line-height: 3.70vw;
+}
+
+/* Portrait Shared Chrome (Topbar / Back / Buttons / Empty / Bottom Nav) */
+.dy-sx-pt-topbtn {
+  width: 8.45vw;
+  height: 8.45vw;
+  border-radius: 4.23vw;
+}
+
+.dy-sx-pt-back-btn {
+  height: 44px;
+  padding-left: 12px;
+  padding-right: 16px;
+  border-radius: 22px;
+}
+
+.dy-sx-pt-back-icon {
+  width: 3.87vw;
+  height: 3.87vw;
+  margin-right: 6px;
+}
+
+.dy-sx-pt-back-text {
+  font-size: 2.82vw;
+  line-height: 3.52vw;
+}
+
+.dy-sx-pt-back-spacer {
+  width: 78px;
+}
+
+.dy-sx-pt-btn {
+  height: 48px;
+  padding-left: 32px;
+  padding-right: 32px;
+  border-radius: 24px;
+  margin-top: 20px;
+}
+
+.dy-sx-pt-btn-txt {
+  font-size: 2.82vw;
+  line-height: 3.52vw;
+}
+
+.dy-sx-pt-empty {
+  padding-top: 48px;
+  padding-bottom: 36px;
+}
+
+.dy-sx-pt-empty-text {
+  font-size: 2.82vw;
+  line-height: 3.87vw;
+}
+
+.dy-sx-pt-more-row {
+  height: 60px;
+  margin-top: 10px;
+  margin-bottom: 18px;
+}
+
+.dy-sx-pt-more-btn {
+  height: 44px;
+  padding-left: 28px;
+  padding-right: 28px;
+  border-radius: 22px;
+}
+
+.dy-sx-pt-more-text {
+  font-size: 2.64vw;
+  line-height: 3.35vw;
+}
+
+.dy-sx-pt-toast {
+  padding-top: 10px;
+  padding-bottom: 10px;
+  padding-left: 18px;
+  padding-right: 18px;
+  border-radius: 16px;
+}
+
+.dy-sx-pt-toast-text {
+  font-size: 2.46vw;
+  line-height: 3.17vw;
+}
+
+/* Portrait Comment & Share Sheet */
+.dy-sx-pt-sheet-grab-row {
+  height: 22px;
+}
+
+.dy-sx-pt-sheet-grab {
+  width: 56px;
+  height: 6px;
+  border-radius: 3px;
+}
+
+.dy-sx-pt-sheet-head {
+  height: 54px;
+  padding-left: 18px;
+  padding-right: 18px;
+}
+
+.dy-sx-pt-sheet-spacer {
+  width: 7.04vw;
+  height: 7.04vw;
+}
+
+.dy-sx-pt-sheet-title {
+  font-size: 3.17vw;
+  line-height: 4.05vw;
+}
+
+.dy-sx-pt-sheet-close {
+  width: 7.04vw;
+  height: 7.04vw;
+  border-radius: 3.52vw;
+}
+
+.dy-sx-pt-sheet-close-icon {
+  width: 3.52vw;
+  height: 3.52vw;
+}
+
+.dy-sx-pt-cmt-item {
+  padding-top: 14px;
+  padding-bottom: 14px;
+  padding-left: 18px;
+  padding-right: 18px;
+}
+
+.dy-sx-pt-cmt-avatar {
+  width: 7.75vw;
+  height: 7.75vw;
+  border-radius: 3.87vw;
+  margin-right: 12px;
+}
+
+.dy-sx-pt-cmt-nick {
+  font-size: 2.55vw;
+  line-height: 3.35vw;
+}
+
+.dy-sx-pt-cmt-heart {
+  width: 3.52vw;
+  height: 3.52vw;
+  margin-right: 4px;
+}
+
+.dy-sx-pt-cmt-digg {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+}
+
+.dy-sx-pt-cmt-text {
+  font-size: 2.73vw;
+  line-height: 3.79vw;
+  margin-top: 4px;
+}
+
+.dy-sx-pt-cmt-rich-txt {
+  font-size: 2.73vw;
+  line-height: 3.79vw;
+}
+
+.dy-sx-pt-cmt-emoji {
+  width: 4.23vw;
+  height: 4.23vw;
+  margin-left: 2px;
+  margin-right: 2px;
+}
+
+.dy-sx-pt-cmt-sticker {
+  width: 24.0vw;
+  height: 24.0vw;
+  margin-top: 8px;
+}
+
+.dy-sx-pt-cmt-photo {
+  width: 20.0vw;
+  height: 20.0vw;
+  border-radius: 10px;
+  margin-top: 8px;
+  margin-right: 8px;
+}
+
+.dy-sx-pt-cmt-meta {
+  font-size: 2.20vw;
+  line-height: 2.90vw;
+  margin-top: 6px;
+}
+
+.dy-sx-pt-cmt-reply-text {
+  font-size: 2.38vw;
+  line-height: 3.17vw;
+}
+
+.dy-sx-pt-sheet-foot {
+  height: 100px;
+  padding-top: 12px;
+  padding-bottom: 36px;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+.dy-sx-pt-sheet-foot-open {
+  height: 68px;
+  padding-top: 12px;
+  padding-bottom: 12px;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+.dy-sx-pt-sheet-body {
+  margin-bottom: 34px;
+}
+
+.dy-sx-pt-emo-panel {
+  height: 296px;
+  padding-left: 14px;
+  padding-right: 14px;
+  padding-top: 10px;
+  padding-bottom: 36px;
+}
+
+.dy-sx-pt-input-hit {
+  height: 44px;
+  border-radius: 22px;
+  padding-left: 18px;
+  padding-right: 18px;
+  margin-left: 10px;
+  margin-right: 0px; /* px-keep: zero */
+}
+
+.dy-sx-pt-input-text {
+  font-size: 2.64vw;
+  line-height: 3.35vw;
+}
+
+.dy-sx-pt-send-btn {
+  width: 78px;
+  height: 44px;
+  padding-left: 0px; /* px-keep: zero */
+  padding-right: 0px; /* px-keep: zero */
+  border-radius: 22px;
+  margin-left: 10px;
+}
+
+.dy-sx-pt-send-text {
+  font-size: 2.64vw;
+  line-height: 3.35vw;
+}
+
+.dy-sx-pt-share-row {
+  padding-top: 14px;
+  padding-bottom: 14px;
+  padding-left: 18px;
+  padding-right: 18px;
+}
+
+.dy-sx-pt-share-avatar {
+  width: 9.15vw;
+  height: 9.15vw;
+  border-radius: 4.58vw;
+  margin-right: 14px;
+}
+
+.dy-sx-pt-share-name {
+  font-size: 2.82vw;
+  line-height: 3.70vw;
+}
+
+.dy-sx-pt-share-sub {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+  margin-top: 3px;
+}
+
+.dy-sx-pt-share-btn {
+  height: 38px;
+  padding-left: 20px;
+  padding-right: 20px;
+  border-radius: 19px;
+}
+
+.dy-sx-pt-share-btn-text {
+  font-size: 2.46vw;
+  line-height: 3.17vw;
+}
+
+/* Portrait Search */
+.dy-sx-pt-search-go {
+  width: 78px;
+  height: 44px;
+  padding-left: 0px; /* px-keep: zero */
+  padding-right: 0px; /* px-keep: zero */
+  border-radius: 22px;
+  background-color: @dy-rose;
+  margin-left: 10px;
+}
+
+.dy-sx-pt-search-go-text {
+  font-size: 2.64vw;
+  line-height: 3.35vw;
+  color: @dy-text;
+}
+
+.dy-sx-pt-sec {
+  padding-top: 16px;
+  padding-bottom: 10px;
+  padding-left: 18px;
+  padding-right: 18px;
+}
+
+.dy-sx-pt-sec-head {
+  margin-bottom: 12px;
+  padding-right: 0px; /* px-keep: zero */
+}
+
+.dy-sx-pt-sec-title {
+  font-size: 2.99vw;
+  line-height: 3.87vw;
+  padding-top: 0px; /* px-keep: zero */
+  padding-right: 0px; /* px-keep: zero */
+  padding-bottom: 0px; /* px-keep: zero */
+  padding-left: 0px; /* px-keep: zero */
+}
+
+.dy-sx-pt-sec-act {
+  font-size: 2.46vw;
+  line-height: 3.17vw;
+}
+
+.dy-sx-pt-chips {
+  padding-left: 0px; /* px-keep: zero */
+  padding-right: 0px; /* px-keep: zero */
+}
+
+.dy-sx-pt-chip {
+  height: 40px;
+  padding-left: 18px;
+  padding-right: 18px;
+  border-radius: 20px;
+  margin-right: 10px;
+  margin-bottom: 10px;
+}
+
+.dy-sx-pt-chip-text {
+  font-size: 2.46vw;
+  line-height: 3.17vw;
+}
+
+.dy-sx-pt-hot-row {
+  padding-top: 14px;
+  padding-bottom: 14px;
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
+.dy-sx-pt-hot-rank {
+  width: 34px;
+  font-size: 2.82vw;
+  line-height: 3.52vw;
+}
+
+.dy-sx-pt-hot-word {
+  font-size: 2.82vw;
+  line-height: 3.70vw;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.dy-sx-pt-hot-badge {
+  width: 5.28vw;
+  height: 5.28vw;
+  border-radius: 1.41vw;
+  margin-left: 8px;
+}
+
+.dy-sx-pt-hot-badge-txt {
+  font-size: 2.20vw;
+  line-height: 2.82vw;
+}
+
+.dy-sx-pt-subtabs {
+  height: 52px;
+}
+
+.dy-sx-pt-subtab-text {
+  font-size: 2.82vw;
+  line-height: 3.52vw;
+}
+
+.dy-sx-pt-gtitle {
+  font-size: 2.46vw;
+  line-height: 3.35vw;
+}
+
+.dy-sx-pt-gmeta-heart {
+  width: 2.82vw;
+  height: 2.82vw;
+}
+
+.dy-sx-pt-gmeta {
+  font-size: 2.20vw;
+  line-height: 2.82vw;
+}
+
+/* Portrait Settings */
+.dy-sx-pt-set-sec {
+  font-size: 2.46vw;
+  line-height: 3.17vw;
+  padding-left: 20px;
+  margin-top: 22px;
+  margin-bottom: 10px;
+}
+
+.dy-sx-pt-set-note {
+  font-size: 2.20vw;
+  line-height: 2.99vw;
+  margin-left: 20px;
+  margin-right: 20px;
+  margin-bottom: 8px;
+}
+
+.dy-sx-pt-set-card {
+  padding-top: 18px;
+  padding-bottom: 18px;
+  padding-left: 20px;
+  padding-right: 20px;
+  margin-left: 16px;
+  margin-right: 16px;
+  margin-bottom: 12px;
+  border-radius: 16px;
+}
+
+.dy-sx-pt-set-title {
+  font-size: 3.00vw;
+  line-height: 3.87vw;
+}
+
+.dy-sx-pt-set-desc {
+  font-size: 2.38vw;
+  line-height: 3.17vw;
+  margin-top: 4px;
+}
+
+.dy-sx-pt-set-pill {
+  height: 40px;
+  padding-left: 20px;
+  padding-right: 20px;
+  border-radius: 20px;
+}
+
+.dy-sx-pt-set-pill-txt {
+  font-size: 2.46vw;
+  line-height: 3.17vw;
+}
+
+.dy-sx-pt-set-foot {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+  margin-top: 24px;
+  margin-bottom: 36px;
+}
+
+/* Portrait Sponsor & Login & Comment Image Viewer */
+.dy-sx-pt-sponsor-qr-box {
+  width: 56.0vw;
+  height: 56.0vw;
+  border-radius: 22px;
+  padding-top: 12px;
+  padding-right: 12px;
+  padding-bottom: 12px;
+  padding-left: 12px;
+}
+
+.dy-sx-pt-sponsor-qr-img {
+  width: 51.5vw;
+  height: 51.5vw;
+}
+
+.dy-sx-pt-sponsor-title {
+  font-size: 4.05vw;
+  line-height: 5.11vw;
+  margin-top: 26px;
+}
+
+.dy-sx-pt-sponsor-slogan {
+  font-size: 2.64vw;
+  line-height: 3.70vw;
+  margin-top: 12px;
+  padding-left: 36px;
+  padding-right: 36px;
+}
+
+.dy-sx-pt-sponsor-close {
+  width: 200px;
+  height: 52px;
+  padding-left: 0px; /* px-keep: zero */
+  padding-right: 0px; /* px-keep: zero */
+  border-radius: 26px;
+  margin-top: 32px;
+}
+
+.dy-sx-pt-sponsor-close-txt {
+  font-size: 3.00vw;
+  line-height: 3.87vw;
+}
+
+.dy-sx-pt-login-logo {
+  width: 11.27vw;
+  height: 11.27vw;
+}
+
+.dy-sx-pt-login-title {
+  font-size: 4.05vw;
+  line-height: 5.11vw;
+  margin-top: 10px;
+}
+
+.dy-sx-pt-qr-box {
+  width: 56.0vw;
+  height: 56.0vw;
+  border-radius: 20px;
+}
+
+.dy-sx-pt-qr-img {
+  width: 51.0vw;
+  height: 51.0vw;
+}
+
+.dy-sx-pt-login-status {
+  font-size: 2.82vw;
+  line-height: 3.70vw;
+  margin-top: 16px;
+}
+
+.dy-sx-pt-login-hint {
+  font-size: 2.46vw;
+  line-height: 3.35vw;
+  margin-top: 8px;
+}
+
+.dy-sx-pt-civ-badge-txt {
+  font-size: 2.46vw;
+  line-height: 3.17vw;
+}
+
+.dy-sx-pt-civ-status {
+  font-size: 2.46vw;
+  line-height: 3.17vw;
+}
+
+.dy-sx-pt-civ-counter {
+  font-size: 2.64vw;
+  line-height: 3.35vw;
+}
+
+/* Portrait Messages / Chat / Profile */
+.dy-sx-pt-conv-item {
+  padding-top: 16px;
+  padding-bottom: 16px;
+  padding-left: 18px;
+  padding-right: 18px;
+}
+
+.dy-sx-pt-conv-avatar {
+  width: 10.56vw;
+  height: 10.56vw;
+  border-radius: 5.28vw;
+  margin-right: 14px;
+}
+
+.dy-sx-pt-conv-title {
+  font-size: 2.99vw;
+  line-height: 3.87vw;
+}
+
+.dy-sx-pt-conv-time {
+  font-size: 2.20vw;
+  line-height: 2.82vw;
+}
+
+.dy-sx-pt-conv-read {
+  font-size: 2.38vw;
+  line-height: 3.17vw;
+}
+
+.dy-sx-pt-conv-last {
+  font-size: 2.46vw;
+  line-height: 3.35vw;
+}
+
+.dy-sx-pt-chat-avatar {
+  width: 6.34vw;
+  height: 6.34vw;
+  border-radius: 3.17vw;
+}
+
+.dy-sx-pt-chat-msg-av {
+  width: 7.75vw;
+  height: 7.75vw;
+  border-radius: 3.87vw;
+}
+
+.dy-sx-pt-chat-bub-text {
+  font-size: 2.82vw;
+  line-height: 3.87vw;
+}
+
+.dy-sx-pt-msg-rich-txt {
+  font-size: 2.82vw;
+  line-height: 3.87vw;
+}
+
+.dy-sx-pt-msg-emoji {
+  width: 4.23vw;
+  height: 4.23vw;
+}
+
+.dy-sx-pt-chat-time {
+  font-size: 2.11vw;
+  line-height: 2.82vw;
+}
+
+.dy-sx-pt-chat-sys-text {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+}
+
+.dy-sx-pt-emo-btn {
+  width: 8.10vw;
+  height: 8.10vw;
+  border-radius: 4.05vw;
+}
+
+.dy-sx-pt-emo-btn-icon {
+  width: 4.93vw;
+  height: 4.93vw;
+}
+
+.dy-sx-pt-prof-avatar {
+  width: 14.79vw;
+  height: 14.79vw;
+  border-radius: 7.39vw;
+}
+
+.dy-sx-pt-prof-nick {
+  font-size: 3.87vw;
+  line-height: 4.93vw;
+}
+
+.dy-sx-pt-prof-uid {
+  font-size: 2.38vw;
+  line-height: 3.17vw;
+}
+
+.dy-sx-pt-stat-num {
+  font-size: 3.17vw;
+  line-height: 4.05vw;
+}
+
+.dy-sx-pt-stat-lbl {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+}
+
+.dy-sx-pt-prof-sig {
+  font-size: 2.46vw;
+  line-height: 3.35vw;
+}
+
+.dy-sx-pt-toptitle-box {
+  height: 42px;
+}
+
+.dy-sx-pt-hot-wbox {
+  height: 26px;
+  justify-content: center;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.dy-sx-pt-conv-tbox {
+  height: 28px;
+}
+
+.dy-sx-pt-conv-lbox {
+  height: 24px;
+}
+
+.dy-sx-pt-gtitle-box {
+  height: 46px;
+}
+
+.dy-sx-notice-card {
+  width: 780px;
+  border-radius: 20px;
+  padding-top: 32px;
+  padding-right: 40px;
+  padding-bottom: 32px;
+  padding-left: 40px;
+}
+
+.dy-sx-notice-logo {
+  width: 7.04vw;
+  height: 7.04vw;
+  margin-right: 12px;
+}
+
+.dy-sx-notice-title {
+  font-size: 4.23vw;
+  line-height: 5.28vw;
+  margin-right: 12px;
+}
+
+.dy-sx-notice-badge {
+  padding-top: 4px;
+  padding-right: 12px;
+  padding-bottom: 4px;
+  padding-left: 12px;
+  border-radius: 12px;
+}
+
+.dy-sx-notice-badge-text {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+}
+
+.dy-sx-notice-desc {
+  font-size: 2.64vw;
+  line-height: 3.70vw;
+  margin-top: 16px;
+}
+
+.dy-sx-notice-tip-box {
+  border-radius: 12px;
+  padding-top: 12px;
+  padding-right: 18px;
+  padding-bottom: 12px;
+  padding-left: 18px;
+  margin-top: 14px;
+}
+
+.dy-sx-notice-tip-text {
+  font-size: 2.46vw;
+  line-height: 3.35vw;
+}
+
+/* SpaceX Bottom Gesture Safe Area & Floating Control Bars */
+.dy-sx-bar {
+  border-top-left-radius: 12px;
+  border-top-right-radius: 12px;
+  padding-left: 16px;
+  padding-right: 16px;
+  padding-top: 6px;
+  padding-bottom: 8px;
+}
+
+.dy-sx-bar-full {
+  padding-left: 44px;
+  padding-right: 20px;
+}
+
+.dy-sx-bar-seek-row {
+  height: 22px;
+}
+
+.dy-sx-seek-bar {
+  height: 22px;
+}
+
+.dy-sx-bar-ctrl-row {
+  height: 32px;
+}
+
+.dy-sx-bar-playbtn {
+  width: 34px;
+  height: 32px;
+  border-radius: 8px;
+  margin-right: 8px;
+}
+
+.dy-sx-bar-playicon {
+  width: 3.52vw;
+  height: 3.52vw;
+}
+
+.dy-sx-bar-time {
+  font-size: 2.11vw;
+  line-height: 2.82vw;
+}
+
+.dy-sx-bar-paused-tag {
+  font-size: 2.11vw;
+  line-height: 2.82vw;
+  margin-left: 10px;
+}
+
+.dy-sx-bar-toast {
+  font-size: 2.11vw;
+  line-height: 2.82vw;
+  margin-left: 12px;
+}
+
+.dy-sx-bar-pill {
+  height: 30px;
+  padding-left: 14px;
+  padding-right: 14px;
+  border-radius: 15px;
+  margin-left: 8px;
+}
+
+.dy-sx-bar-pill-text {
+  font-size: 2.11vw;
+  line-height: 2.82vw;
+}
+
+.dy-sx-pt-topbar {
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+.dy-sx-pt-title-hit {
+  height: 48px;
+  padding-left: 8px;
+  padding-right: 10px;
+}
+
+.dy-sx-pt-title-bar {
+  width: 4.93vw;
+  height: 0.62vw;
+  border-radius: 0.35vw;
+  margin-top: 4px;
+}
+
+.dy-sx-pt-topfollow {
+  height: 40px;
+  padding-left: 18px;
+  padding-right: 18px;
+  border-radius: 20px;
+}
+
+.dy-sx-pt-topfollow-text {
+  font-size: 2.46vw;
+  line-height: 3.17vw;
+}
+
+.dy-sx-pt-nav {
+  padding-top: 6px;
+  padding-bottom: 32px;
+  align-items: flex-start;
+}
+
+.dy-sx-pt-nav-item {
+  height: 70px;
+}
+
+.dy-sx-pt-nav-dot {
+  width: 4.58vw;
+  height: 0.62vw;
+  border-radius: 0.35vw;
+  margin-top: 6px;
+}
+
+.dy-sx-pt-nav-dot-off {
+  width: 4.58vw;
+  height: 0.62vw;
+  margin-top: 6px;
+}
+
+.dy-sx-pt-subpage {
+  padding-bottom: 34px;
+}
+
+.dy-sx-pt-civ-foot {
+  height: 92px;
+  padding-top: 10px;
+  padding-bottom: 34px;
+  padding-left: 24px;
+  padding-right: 24px;
+}
+
+.dy-sx-pt-civ-nav-btn {
+  width: 8.45vw;
+  height: 8.45vw;
+  border-radius: 4.23vw;
+}
+
+.dy-sx-pt-civ-nav-icon {
+  width: 4.23vw;
+  height: 4.23vw;
+}
+
+.dy-sx-pt-float-bar {
+  padding-left: 18px;
+  padding-right: 18px;
+  padding-top: 6px;
+  padding-bottom: 8px;
+}
+
+.dy-sx-pt-float-seek {
+  height: 24px;
+}
+
+.dy-sx-pt-seek-bar {
+  height: 24px;
+}
+
+.dy-sx-pt-float-ctrl {
+  margin-top: 4px;
+  height: 36px;
+}
+
+.dy-sx-pt-mini-btn {
+  width: 36px;
+  height: 36px;
+  margin-right: 8px;
+}
+
+.dy-sx-pt-mini-icon {
+  width: 3.87vw;
+  height: 3.87vw;
+}
+
+.dy-sx-pt-float-time {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+}
+
+.dy-sx-pt-float-paused {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+  margin-left: 10px;
+}
+
+.dy-sx-pt-float-sw {
+  width: 6.69vw;
+  height: 6.69vw;
+  border-radius: 3.35vw;
+  margin-left: 10px;
+}
+
+.dy-sx-pt-sw-icon {
+  width: 3.17vw;
+  height: 3.17vw;
+}
+
+.dy-sx-pt-photo-act {
+  height: 68px;
+  padding-left: 20px;
+  padding-right: 20px;
+}
+
+.dy-sx-pt-ph-author {
+  width: 8.10vw;
+  height: 8.10vw;
+  border-radius: 4.05vw;
+}
+
+.dy-sx-pt-ph-av {
+  width: 7.39vw;
+  height: 7.39vw;
+  border-radius: 3.70vw;
+}
+
+.dy-sx-pt-ph-fol {
+  height: 32px;
+  padding-left: 12px;
+  padding-right: 12px;
+  border-radius: 16px;
+}
+
+.dy-sx-pt-ph-fol-txt {
+  font-size: 2.20vw;
+  line-height: 2.82vw;
+}
+
+.dy-sx-pt-ph-icon {
+  width: 4.58vw;
+  height: 4.58vw;
+}
+
+.dy-sx-pt-ph-txt {
+  font-size: 2.11vw;
+  line-height: 2.64vw;
+  margin-top: 3px;
+}
+
+/* ==================== LONG-PRESS 2X SPEED & SLIDE-DOWN LOCK/UNLOCK ==================== */
+.dy-speed-lock-pill {
+  height: 7.5188vh;
+  padding-left: 0.625vw;
+  padding-right: 0.625vw;
+  border-radius: 3.7594vh;
+  background-color: @dy-rose-soft;
+  border-width: 1px; /* px-keep: hairline */
+  border-style: solid;
+  border-color: @dy-rose;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  margin-left: 0.4167vw;
+}
+
+.dy-speed-lock-text {
+  font-size: 0.9896vw;
+  line-height: 1.3542vw;
+  color: @dy-rose-hi;
+  font-weight: 700;
+}
+
+.dy-speed-card {
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 3.0075vh;
+  padding-bottom: 3.0075vh;
+  padding-left: 0.8333vw;
+  padding-right: 0.8333vw;
+  border-radius: 0.8333vw;
+  background-color: rgba(255, 255, 255, 0.08);
+  border-width: 1px; /* px-keep: hairline */
+  border-style: solid;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.dy-speed-card-ready {
+  background-color: rgba(37, 244, 238, 0.14);
+  border-color: @dy-cyan;
+}
+
+.dy-speed-card-unlock {
+  background-color: @dy-rose-soft;
+  border-color: @dy-rose;
+}
+
+.dy-speed-badge {
+  padding-top: 0.7519vh;
+  padding-bottom: 0.7519vh;
+  padding-left: 0.625vw;
+  padding-right: 0.625vw;
+  border-radius: 3.0075vh;
+  background-color: @dy-rose-soft;
+  margin-bottom: 2.2556vh;
+}
+
+.dy-speed-badge-ready {
+  background-color: rgba(37, 244, 238, 0.24);
+}
+
+.dy-speed-badge-unlock {
+  background-color: @dy-rose;
+}
+
+.dy-speed-badge-text {
+  font-size: 0.9896vw;
+  line-height: 1.3542vw;
+  color: @dy-rose-hi;
+  font-weight: 700;
+}
+
+.dy-speed-badge-text-ready {
+  color: @dy-cyan;
+}
+
+.dy-speed-badge-text-unlock {
+  color: @dy-text;
+}
+
+.dy-speed-main {
+  font-size: 1.3542vw;
+  line-height: 1.8229vw;
+  color: @dy-text;
+  font-weight: 700;
+}
+
+.dy-speed-main-ready {
+  color: @dy-cyan;
+}
+
+.dy-speed-main-unlock {
+  color: @dy-rose-hi;
+}
+
+.dy-speed-sub {
+  font-size: 0.9896vw;
+  line-height: 1.3542vw;
+  color: @dy-text-70;
+  margin-top: 1.5038vh;
+}
+
+.dy-speed-inline {
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0px; /* px-keep: zero */
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  height: 9.7744vh;
+  border-radius: 0.625vw;
+  background-color: rgba(255, 255, 255, 0.08);
+  padding-left: 0.625vw;
+  padding-right: 0.625vw;
+}
+
+.dy-speed-inline-ready {
+  background-color: rgba(37, 244, 238, 0.16);
+}
+
+.dy-speed-inline-unlock {
+  background-color: @dy-rose-soft;
+}
+
+.dy-speed-chip {
+  padding-top: 0.5639vh;
+  padding-bottom: 0.5639vh;
+  padding-left: 0.5208vw;
+  padding-right: 0.5208vw;
+  border-radius: 2.2556vh;
+  background-color: @dy-rose;
+  margin-right: 0.5208vw;
+}
+
+.dy-speed-chip-ready {
+  background-color: @dy-cyan;
+}
+
+.dy-speed-chip-text {
+  font-size: 0.9896vw;
+  line-height: 1.3542vw;
+  color: @dy-text;
+  font-weight: 700;
+}
+
+.dy-speed-chip-text-ready {
+  color: @dy-cinema;
+}
+
+.dy-speed-inline-text {
+  font-size: 1.1979vw;
+  line-height: 1.5625vw;
+  color: @dy-text;
+  font-weight: 700;
+}
+
+.dy-speed-inline-text-ready {
+  color: @dy-cyan;
+}
+
+.dy-speed-inline-text-unlock {
+  color: @dy-rose-hi;
+}
+
+.dy-speed-imm-bar {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(12, 13, 18, 0.86);
+  padding-left: 1.25vw;
+  padding-right: 1.25vw;
+  border-top-width: 1px; /* px-keep: hairline */
+  border-top-style: solid;
+  border-top-color: @dy-line-hi;
+}
+
+.dy-speed-imm-bar-ready {
+  background-color: rgba(10, 26, 28, 0.92);
+  border-top-color: @dy-cyan;
+}
+
+.dy-speed-imm-bar-unlock {
+  background-color: rgba(34, 12, 18, 0.92);
+  border-top-color: @dy-rose;
+}
+
+.dy-speed-imm-sub {
+  font-size: 1.0417vw;
+  line-height: 1.4063vw;
+  color: @dy-text-70;
+  margin-left: 0.8333vw;
+}
+
+.dy-pt-speed-lock-pill {
+  margin-left: 0.5208vw;
+  padding-top: 0.1042vw;
+  padding-right: 0.5208vw;
+  padding-bottom: 0.1042vw;
+  padding-left: 0.5208vw;
+  border-radius: 0.4167vw;
+  background-color: @dy-rose-soft;
+  border-width: 1px; /* px-keep: hairline */
+  border-style: solid;
+  border-color: @dy-rose;
+  align-items: center;
+  justify-content: center;
+}
+
+.dy-pt-speed-lock-text {
+  font-size: 1.0417vw;
+  line-height: 1.3542vw;
+  color: @dy-rose-hi;
+  font-weight: 700;
+}
+
+.dy-pt-speed-box {
+  width: 100%;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding-top: 0.625vw;
+  padding-bottom: 0.625vw;
+  padding-left: 0.8333vw;
+  padding-right: 0.8333vw;
+  border-radius: 0.8333vw;
+  background-color: rgba(255, 255, 255, 0.08);
+  border-width: 1px; /* px-keep: hairline */
+  border-style: solid;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.dy-pt-speed-box-ready {
+  background-color: rgba(37, 244, 238, 0.14);
+  border-color: @dy-cyan;
+}
+
+.dy-pt-speed-box-unlock {
+  background-color: @dy-rose-soft;
+  border-color: @dy-rose;
+}
+
+.dy-pt-speed-top {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 0.4167vw;
+}
+
+.dy-pt-speed-badge {
+  padding-top: 0.1563vw;
+  padding-bottom: 0.1563vw;
+  padding-left: 0.625vw;
+  padding-right: 0.625vw;
+  border-radius: 0.625vw;
+  background-color: @dy-rose-soft;
+}
+
+.dy-pt-speed-badge-ready {
+  background-color: rgba(37, 244, 238, 0.24);
+}
+
+.dy-pt-speed-badge-unlock {
+  background-color: @dy-rose;
+}
+
+.dy-pt-speed-badge-text {
+  font-size: 1.0938vw;
+  line-height: 1.4583vw;
+  color: @dy-rose-hi;
+  font-weight: 700;
+}
+
+.dy-pt-speed-badge-text-ready {
+  color: @dy-cyan;
+}
+
+.dy-pt-speed-badge-text-unlock {
+  color: @dy-text;
+}
+
+.dy-pt-speed-main {
+  font-size: 1.4583vw;
+  line-height: 1.9792vw;
+  color: @dy-text;
+  font-weight: 700;
+  text-align: center;
+}
+
+.dy-pt-speed-main-ready {
+  color: @dy-cyan;
+}
+
+.dy-pt-speed-main-unlock {
+  color: @dy-rose-hi;
+}
+
+.dy-pt-speed-sub {
+  font-size: 1.0938vw;
+  line-height: 1.4583vw;
+  color: @dy-text-70;
+  margin-top: 0.2604vw;
+  text-align: center;
+}
+
+.dy-pt-speed-head {
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0px; /* px-keep: zero */
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  padding-top: 0.3125vw;
+  padding-bottom: 0.3125vw;
+  padding-left: 0.625vw;
+  padding-right: 0.625vw;
+  border-radius: 0.625vw;
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.dy-pt-speed-head-ready {
+  background-color: rgba(37, 244, 238, 0.16);
+}
+
+.dy-pt-speed-head-unlock {
+  background-color: @dy-rose-soft;
+}
+
+.dy-pt-speed-chip {
+  padding-top: 0.1563vw;
+  padding-bottom: 0.1563vw;
+  padding-left: 0.5208vw;
+  padding-right: 0.5208vw;
+  border-radius: 0.5208vw;
+  background-color: @dy-rose;
+  margin-right: 0.5208vw;
+}
+
+.dy-pt-speed-chip-ready {
+  background-color: @dy-cyan;
+}
+
+.dy-pt-speed-chip-text {
+  font-size: 1.0417vw;
+  line-height: 1.3542vw;
+  color: @dy-text;
+  font-weight: 700;
+}
+
+.dy-pt-speed-chip-text-ready {
+  color: @dy-cinema;
+}
+
+.dy-pt-speed-head-text {
+  font-size: 1.3021vw;
+  line-height: 1.7188vw;
+  color: @dy-text;
+  font-weight: 700;
+}
+
+.dy-pt-speed-head-text-ready {
+  color: @dy-cyan;
+}
+
+.dy-pt-speed-head-text-unlock {
+  color: @dy-rose-hi;
+}
+
+/* SpaceX (568x1210 native portrait & -90deg rotated landscape) 2x Speed Overrides */
+.dy-sx-speed-lock-pill {
+  height: 32px;
+  padding-left: 12px;
+  padding-right: 12px;
+  border-radius: 16px;
+  margin-left: 8px;
+}
+
+.dy-sx-speed-lock-text {
+  font-size: 2.11vw;
+  line-height: 2.82vw;
+}
+
+.dy-sx-speed-card {
+  padding-top: 14px;
+  padding-bottom: 14px;
+  padding-left: 14px;
+  padding-right: 14px;
+  border-radius: 12px;
+}
+
+.dy-sx-speed-badge {
+  padding-top: 4px;
+  padding-bottom: 4px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 12px;
+  margin-bottom: 10px;
+}
+
+.dy-sx-speed-badge-text {
+  font-size: 2.11vw;
+  line-height: 2.82vw;
+}
+
+.dy-sx-speed-main {
+  font-size: 2.64vw;
+  line-height: 3.52vw;
+}
+
+.dy-sx-speed-sub {
+  font-size: 2.11vw;
+  line-height: 2.82vw;
+  margin-top: 6px;
+}
+
+.dy-sx-speed-inline {
+  height: 40px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 10px;
+}
+
+.dy-sx-speed-chip {
+  padding-top: 3px;
+  padding-bottom: 3px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 10px;
+  margin-right: 8px;
+}
+
+.dy-sx-speed-chip-text {
+  font-size: 2.11vw;
+  line-height: 2.82vw;
+}
+
+.dy-sx-speed-inline-text {
+  font-size: 2.46vw;
+  line-height: 3.17vw;
+}
+
+.dy-sx-speed-imm-bar {
+  padding-left: 44px;
+  padding-right: 20px;
+}
+
+.dy-sx-speed-imm-sub {
+  font-size: 2.11vw;
+  line-height: 2.82vw;
+  margin-left: 12px;
+}
+
+.dy-sx-pt-speed-lock-pill {
+  margin-left: 10px;
+  padding-top: 3px;
+  padding-bottom: 3px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 8px;
+}
+
+.dy-sx-pt-speed-lock-text {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+}
+
+.dy-sx-pt-speed-box {
+  padding-top: 10px;
+  padding-bottom: 10px;
+  padding-left: 14px;
+  padding-right: 14px;
+  border-radius: 12px;
+}
+
+.dy-sx-pt-speed-top {
+  margin-bottom: 6px;
+}
+
+.dy-sx-pt-speed-badge {
+  padding-top: 3px;
+  padding-bottom: 3px;
+  padding-left: 12px;
+  padding-right: 12px;
+  border-radius: 12px;
+}
+
+.dy-sx-pt-speed-badge-text {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+}
+
+.dy-sx-pt-speed-main {
+  font-size: 3.17vw;
+  line-height: 4.05vw;
+}
+
+.dy-sx-pt-speed-sub {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+  margin-top: 4px;
+}
+
+.dy-sx-pt-speed-head {
+  padding-top: 6px;
+  padding-bottom: 6px;
+  padding-left: 12px;
+  padding-right: 12px;
+  border-radius: 10px;
+}
+
+.dy-sx-pt-speed-chip {
+  padding-top: 3px;
+  padding-bottom: 3px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 10px;
+  margin-right: 10px;
+}
+
+.dy-sx-pt-speed-chip-text {
+  font-size: 2.29vw;
+  line-height: 2.99vw;
+}
+
+.dy-sx-pt-speed-head-text {
+  font-size: 2.82vw;
+  line-height: 3.70vw;
 }

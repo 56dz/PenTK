@@ -134,6 +134,29 @@ export const P5_DEFAULTS = {
   barOverlay: true
 };
 
+/*
+ * X3s（Cherry / x3s342 / RK3566 + Weston）：800x480 面板上 UI 视口为 800x254，
+ * waylandsink 子表面相对父 wl_surface 定位，因此 panelXOffset 必须为 0（同 P5_DEFAULTS）。
+ */
+export const X3S_DEFAULTS = {
+  width: 800, height: 254,
+  panelWidth: 480, panelHeight: 800,
+  panelXOffset: 0, planeId: -1, swScale: 0,
+  barOverlay: true
+};
+
+// SpaceX (RK3562_Y07): 原生 568x1210 竖屏，DRM/kmssink 直出。
+// 默认横屏模式将 1210x568 画布逆时针旋转 90°（direction=270, transpose=2）；
+// 竖屏模式则直接使用原生 568x1210 无旋转（direction=0, transpose=0）。
+export const SPACEX_DEFAULTS = {
+  width: 568, height: 1210,
+  panelWidth: 568, panelHeight: 1210,
+  panelXOffset: 0, direction: 270, transpose: 2,
+  planeId: -1, swScale: 2,
+  barOverlay: true,
+  nativePortrait: true
+};
+
 function num(v, fallback) {
   const n = typeof v === 'number' ? v : parseFloat(v);
   return isFinite(n) ? n : fallback;
@@ -192,41 +215,58 @@ export function buildProfile(input) {
   const envW = env && env.width ? env.width : 0;
   const envH = env && env.height ? env.height : 0;
   const envLandscape = envW >= 600 && envH > 0 && envW / envH >= 2.2;
-  const envUsable = envLandscape;
+  const envPortrait = envW >= 500 && envH >= 900 && envH / envW >= 1.5;
+  const envUsable = envLandscape || envPortrait;
   const modelText = String((env && env.model) || '');
-  const modelX7Plain = /(?:YDP)?X7(?!\s*Pro|P)|YDPY01|Y01|Orange/i.test(modelText);
+  const modelSpaceX = /Space\s*X|YDPY07|RK3562_Y07|YDPX7-7|\bY07\b/i.test(modelText);
+  const modelX7Plain = !modelSpaceX && /(?:YDP)?X7(?!\s*Pro|P)|YDPY01|Y01|Orange/i.test(modelText);
   const modelP5 = /YDPP5|\bP5\b|Almond/i.test(modelText);
+  const modelX3s = /(?:YDP)?X3s|Cherry/i.test(modelText);
   const modelX6 = /YDPX6|X6\s*Pro|\bX6\b|Melon/i.test(modelText);
-  const modelX7 = /YDPX7\s*Pro|YDPX7P|X7\s*Pro|YDPY02|RK3562_Y02|Y02/i.test(modelText) || (!modelX7Plain && /x7/i.test(modelText));
+  const modelX7 = !modelSpaceX && (/YDPX7\s*Pro|YDPX7P|X7\s*Pro|YDPY02|RK3562_Y02|Y02/i.test(modelText) || (!modelX7Plain && /x7/i.test(modelText)));
 
   const nameSel = String(o.name || ov.name || '').toLowerCase();
+  const namedSpaceX = nameSel === 'spacex';
   const namedX7 = nameSel === 'x7p';
   const namedX7Plain = nameSel === 'x7';
   const namedP5 = nameSel === 'p5';
+  const namedX3s = nameSel === 'x3s';
   const namedX6 = nameSel === 'x6p';
 
-  const isX7Plain = namedX7Plain || (!nameSel && modelX7Plain);
-  const isP5 = namedP5 || (!nameSel && modelP5);
+  const isSpaceX = namedSpaceX || (!nameSel && (modelSpaceX || (envPortrait && !modelX6 && !modelX7 && !modelX7Plain && !modelP5 && !modelX3s)));
+  const isX7Plain = !isSpaceX && (namedX7Plain || (!nameSel && modelX7Plain));
+  const isP5 = !isSpaceX && (namedP5 || (!nameSel && modelP5));
+  const envX3s = envLandscape && envW <= 860 && envH <= 260;
+  // 注意：X6 Pro（Melon）真机 $falcon.env 也可能上报占位尺寸 800x480 + model="HaaS UI"，
+  // 绝不能把 800x480 面板占位尺寸直接判成 X3s（否则 X6 Pro 启动 setViewPort(800) 会把右侧操作栏挤出屏幕）。
+  // X3s 通过真实 800x254 视口（envX3s）或原生 player2.info() 读出的 CHERRY/X3s 识别。
+  const isX3s = !isSpaceX && !isX7Plain && !isP5 && (
+    namedX3s || (!nameSel && (modelX3s || (envX3s && !modelX6 && !modelX7)))
+  );
 
   // 视口：override > env（可信时） > 机型预设（认不出机型时按 X6 Pro）
   const height = clampInt(
     ov.height,
     envUsable ? envH
+      : isSpaceX ? SPACEX_DEFAULTS.height
       : isP5 ? P5_DEFAULTS.height
+      : isX3s ? X3S_DEFAULTS.height
       : isX7Plain ? X7_DEFAULTS.height
       : namedX7 ? X7P_DEFAULTS.height
       : namedX6 ? X6P_DEFAULTS.height
       : modelX7 ? X7P_DEFAULTS.height : X6P_DEFAULTS.height,
     120,
-    480
+    1920
   );
-  const isX7 = !isP5 && !isX7Plain && (
+  const isX7 = !isSpaceX && !isP5 && !isX3s && !isX7Plain && (
     namedX7 ? true
       : namedX6 || modelX6 ? false
       : envLandscape ? height >= 272
       : modelX7
   );
-  const preset = isP5 ? P5_DEFAULTS
+  const preset = isSpaceX ? SPACEX_DEFAULTS
+    : isP5 ? P5_DEFAULTS
+    : isX3s ? X3S_DEFAULTS
     : isX7Plain ? X7_DEFAULTS
     : isX7 ? X7P_DEFAULTS : X6P_DEFAULTS;
   const width = clampInt(ov.width, envUsable ? envW : preset.width, 320, 1920);
@@ -263,7 +303,7 @@ export function buildProfile(input) {
   const direction = clampInt(ov.direction, preset.direction !== undefined ? preset.direction : 270, 0, 270);
   const transpose = clampInt(ov.transpose, preset.transpose !== undefined ? preset.transpose : 2, 0, 3);
   const planeId = Math.round(num(ov.planeId, preset.planeId));
-  const swDefault = (isX7 || isX7Plain || isP5)
+  const swDefault = (isSpaceX || isX7 || isX7Plain || isP5 || isX3s)
     ? preset.swScale
     : (planeId < 0 ? 1 : preset.swScale);
   const swScale = clampInt(ov.swScale, swDefault, 0, 2);
@@ -280,24 +320,35 @@ export function buildProfile(input) {
   // 缩到 0.975，底部留 21px 黑边、网格第 5 列被挤掉（右侧 184px 黑边）。
   // 现在画布 = 视口，scale 恒 1；所有尺寸由 layout.js 按视口重算。
   const scale = 1;
-  const layout = buildLayout(width, height);
+  const nativePortrait = !!(height > width || preset.nativePortrait);
+  const lsLogicalW = nativePortrait ? Math.max(width, height) : width;
+  const lsLogicalH = nativePortrait ? Math.min(width, height) : height;
+  const layout = nativePortrait
+    ? buildLayout(lsLogicalW, lsLogicalH, { nativePortraitPanel: true })
+    : buildLayout(width, height);
 
   const resolvedName = nameSel || (
-    isP5 ? 'p5'
+    isSpaceX ? 'spacex'
+      : isP5 ? 'p5'
+      : isX3s ? 'x3s'
       : isX7Plain ? 'x7'
       : isX7 ? 'x7p' : 'x6p'
   );
   const hwModelMap = {
+    spacex: 'SpaceX',
     x7p: 'X7 Pro',
     x7: 'X7',
     p5: 'P5',
+    x3s: 'X3s',
     x6p: 'X6 Pro'
   };
   const hwModel = hwModelMap[String(resolvedName)] || (isX7 ? 'X7 Pro' : 'X6 Pro');
+  const unrotated = !nativePortrait && (direction === 0 || direction === 180);
 
   return {
     name: String(resolvedName),
     hwModel: hwModel,
+    nativePortrait: nativePortrait,
     source: ov.width || ov.height ? 'override' : envUsable ? 'env' : 'default',
     env: env ? { width: env.width, height: env.height, model: env.model } : null,
     design: { width: DESIGN.width, height: DESIGN.height },
@@ -306,9 +357,14 @@ export function buildProfile(input) {
     scale: scale,
     // 页面布局（物理像素）—— .vue 里所有容器宽高都从这里来
     layout: layout,
-    logical: { width: width, height: height },
-    // logicalRectToPhysicalRect 用的 physical：height 必须是「面板行数」
-    physical: { width: height, height: panelHeight },
+    // logical: 横屏画布尺寸（X6P 960x266, X7P 936x280, SpaceX 1210x568）
+    logical: { width: lsLogicalW, height: lsLogicalH },
+    // physical: 面板尺寸（SpaceX 568x1210, X6P 266x960, X7P 280x936）
+    physical: unrotated
+      ? { width: width, height: height }
+      : nativePortrait
+        ? { width: Math.min(width, height), height: Math.max(width, height) }
+        : { width: height, height: panelHeight },
     panelXOffset: panelXOffset,
     panelYOffset: panelYOffset,
     rowOffset: rowOffset,
@@ -322,8 +378,10 @@ export function buildProfile(input) {
     /* 【PR #5】控制条是否浮在画面上，见 play_session.js 的 reserveBottom。 */
     barOverlay: preset.barOverlay !== false,
     videoArea: { x: layout.play.left, y: 0, width: layout.play.videoW, height: layout.play.videoH },
-    liveVideoArea: { x: layout.play.left, y: 0, width: layout.play.videoW, height: height },
-    portraitVideoArea: { x: layout.portraitPlay.videoX, y: 0, width: layout.portraitPlay.videoH, height: height }
+    liveVideoArea: { x: layout.play.left, y: 0, width: layout.play.videoW, height: lsLogicalH },
+    portraitVideoArea: nativePortrait
+      ? { x: layout.portrait.videoBox.x, y: layout.portrait.videoBox.y, width: layout.portrait.videoBox.width, height: layout.portrait.videoBox.height }
+      : { x: layout.portraitPlay.videoX, y: 0, width: layout.portraitPlay.videoH, height: height }
   };
 }
 
@@ -350,8 +408,9 @@ export function playVideoRectsFor(videoWidth, videoHeight, profile, live, box, p
     width: Math.round(area.width),
     height: Math.round(area.height)
   };
-  const fitW = portraitRotated ? videoHeight : videoWidth;
-  const fitH = portraitRotated ? videoWidth : videoHeight;
+  const swapForRot = portraitRotated && !p.nativePortrait;
+  const fitW = swapForRot ? videoHeight : videoWidth;
+  const fitH = swapForRot ? videoWidth : videoHeight;
   const fit = fitLogicalRect(fitW, fitH, { width: fitBox.width, height: fitBox.height });
   const logical = {
     x: fitBox.x + fit.x,
@@ -359,7 +418,9 @@ export function playVideoRectsFor(videoWidth, videoHeight, profile, live, box, p
     width: fit.width,
     height: fit.height
   };
-  let physical = logicalRectToPhysicalRect(logical, p.logical, p.physical, p.direction);
+  const effectiveDir = (p.nativePortrait && portraitRotated) ? 0 : p.direction;
+  const effectiveLogical = (p.nativePortrait && portraitRotated) ? p.physical : p.logical;
+  let physical = logicalRectToPhysicalRect(logical, effectiveLogical, p.physical, effectiveDir);
   /* 行方向原点补偿（见 buildProfile 里 rowOffset 的注释）。默认 0。 */
   physical.y += Math.round(p.rowOffset || 0);
   /* 【PR #5】X7 走 videoscale + 自选 overlay 平面，驱动会把 render-rectangle
@@ -535,7 +596,7 @@ async function readOverride() {
 export function isKnownModelText(text) {
   const m = typeof text === 'string' ? text.trim() : '';
   if (!m) return false;
-  return /(?:YDP)?X7|YDPY01|Y01|Orange|YDPY02|RK3562_Y02|Y02|YDPP5|\bP5\b|Almond|YDPX6|X6\s*Pro|\bX6\b|Melon/i.test(m);
+  return /Space\s*X|YDPY07|RK3562_Y07|YDPX7-7|\bY07\b|(?:YDP)?X7|YDPY01|Y01|Orange|YDPY02|RK3562_Y02|Y02|YDPP5|\bP5\b|Almond|(?:YDP)?X3s|Cherry|YDPX6|X6\s*Pro|\bX6\b|Melon/i.test(m);
 }
 
 async function resolveProfileInternal(opts) {

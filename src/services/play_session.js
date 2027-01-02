@@ -96,13 +96,16 @@ export async function openVideo(ctx, item, opts) {
 
   if (cancelled(ctx)) return { ok: false, stage: 'cancel', message: '已取消' };
   const profile = await ensureProfile();
+  if (cancelled(ctx)) return { ok: false, stage: 'cancel', message: '已取消' };
   const portrait = o.portrait === true;
   const full = o.full === true;
   const areaBox = o.areaBox
     ? o.areaBox
     : (portrait
       ? (full
-        ? { x: 0, y: 0, width: profile.logical.width, height: profile.logical.height }
+        ? (profile.nativePortrait
+          ? { x: 0, y: 0, width: profile.physical.width, height: profile.physical.height }
+          : { x: 0, y: 0, width: profile.logical.width, height: profile.logical.height })
         : {
           x: profile.portraitVideoArea.x,
           y: profile.portraitVideoArea.y,
@@ -135,8 +138,8 @@ export async function openVideo(ctx, item, opts) {
     bufScale: profile.bufScale,
     cropX: 0,
     cropY: 0,
-    logicalW: profile.logical ? profile.logical.width : 960,
-    logicalH: profile.logical ? profile.logical.height : 266,
+    logicalW: (profile.nativePortrait && portrait) ? profile.physical.width : (profile.logical ? profile.logical.width : 960),
+    logicalH: (profile.nativePortrait && portrait) ? profile.physical.height : (profile.logical ? profile.logical.height : 266),
     audioDevice: '',
     userAgent: UA_DEFAULT,
     referer: 'https://www.douyin.com/',
@@ -148,13 +151,17 @@ export async function openVideo(ctx, item, opts) {
   let usedUrl = url;
   // Try distinct fallback CDN URLs using modular indexing from startIdx
   const maxAttempts = Math.min(fallbackUrls.length, 3);
+  const cancelCheck = ctx && typeof ctx.cancelled === 'function' ? ctx.cancelled : null;
   for (let i = 0; i < maxAttempts; i++) {
     const idx = (startIdx + i) % fallbackUrls.length;
     openArgs.input = fallbackUrls[idx];
     usedUrl = fallbackUrls[idx];
-    if (i > 0 && cancelled(ctx)) return { ok: false, stage: 'cancel', message: '已取消' };
-    openRes = await ctx.player.openSession(openArgs);
+    if (cancelled(ctx)) return { ok: false, stage: 'cancel', message: '已取消' };
+    openRes = await ctx.player.openSession(openArgs, cancelCheck);
     if (openRes && openRes.ok === true) break;
+    if (openRes && openRes.code === 'PLAYER_CANCELLED') {
+      return { ok: false, stage: 'cancel', message: '已取消' };
+    }
   }
 
   if (!openRes || openRes.ok !== true) {
@@ -234,13 +241,17 @@ export async function openAudioBgm(ctx, opts) {
   let openRes = null;
   let usedUrl = openArgs.input;
   const maxAttempts = Math.min(urlList.length, 3);
+  const cancelCheck = ctx && typeof ctx.cancelled === 'function' ? ctx.cancelled : null;
   for (let i = 0; i < maxAttempts; i++) {
     const idx = (startIdx + i) % urlList.length;
     openArgs.input = urlList[idx];
     usedUrl = urlList[idx];
-    if (i > 0 && cancelled(ctx)) return { ok: false, stage: 'cancel', message: '已取消' };
-    openRes = await ctx.player.openSession(openArgs);
+    if (cancelled(ctx)) return { ok: false, stage: 'cancel', message: '已取消' };
+    openRes = await ctx.player.openSession(openArgs, cancelCheck);
     if (openRes && openRes.ok === true) break;
+    if (openRes && openRes.code === 'PLAYER_CANCELLED') {
+      return { ok: false, stage: 'cancel', message: '已取消' };
+    }
   }
 
   if (!openRes || openRes.ok !== true) {
@@ -284,6 +295,17 @@ export async function setVolume(ctx, pct) {
   return { ok: !!(r && r.ok !== false) };
 }
 
+export async function setRate(ctx, rate) {
+  if (!ctx || !ctx.player || typeof ctx.player.setRate !== 'function') {
+    return { ok: false, code: 'PLAYER_NO_RATE' };
+  }
+  const r = await ctx.player.setRate(rate);
+  if (!r || r.ok === false) {
+    return { ok: false, code: (r && r.code) || 'PLAYER_CALL_FAILED' };
+  }
+  return { ok: true, rate: num(r.rate, Number(rate) >= 1.5 ? 2 : 1) >= 1.5 ? 2 : 1 };
+}
+
 export async function closeSession(ctx) {
   if (!ctx || !ctx.player) return;
   try {
@@ -291,10 +313,26 @@ export async function closeSession(ctx) {
   } catch (e) { /* ignore */ }
 }
 
-export async function updateVideoRect(ctx, session, areaBox) {
+export function easeOutDrawer(t) {
+  const x = t < 0 ? 0 : t > 1 ? 1 : t;
+  return 1 - Math.pow(1 - x, 1.75);
+}
+
+export function lerpRectBox(fromBox, toBox, t) {
+  const p = easeOutDrawer(t);
+  return {
+    x: Math.round(fromBox.x + (toBox.x - fromBox.x) * p),
+    y: Math.round(fromBox.y + (toBox.y - fromBox.y) * p),
+    width: Math.round(fromBox.width + (toBox.width - fromBox.width) * p),
+    height: Math.round(fromBox.height + (toBox.height - fromBox.height) * p)
+  };
+}
+
+export async function updateVideoRect(ctx, session, areaBox, opts) {
   if (!ctx || !ctx.player || !session || !areaBox) return { ok: false };
+  const silent = !!(opts && opts.silent);
   try {
-    const profile = await ensureProfile();
+    const profile = (opts && opts.profile) || await ensureProfile();
     const rects = playVideoRectsFor(
       session.width,
       session.height,
@@ -313,12 +351,12 @@ export async function updateVideoRect(ctx, session, areaBox) {
     if (session.openArgs) {
       session.openArgs = Object.assign({}, session.openArgs, { rect: rects.physical });
     }
-    if (ctx.log) {
+    if (!silent && ctx.log) {
       ctx.log('[douyin] setVideoRect ' + JSON.stringify(rects.physical) + ' ok=' + (r && r.ok ? 1 : 0));
     }
     return { ok: !!(r && r.ok !== false), rect: rects.physical };
   } catch (e) {
-    if (ctx.log) ctx.log('[douyin] setVideoRect err: ' + ((e && e.message) || e));
+    if (!silent && ctx.log) ctx.log('[douyin] setVideoRect err: ' + ((e && e.message) || e));
     return { ok: false };
   }
 }
@@ -331,7 +369,11 @@ export async function reopenSession(ctx, session, startMs, rect, extraArgs) {
   });
   await closeSession(ctx);
   if (cancelled(ctx)) return { ok: false, stage: 'cancel', message: '已取消' };
-  const res = await ctx.player.openSession(args);
+  const cancelCheck = ctx && typeof ctx.cancelled === 'function' ? ctx.cancelled : null;
+  const res = await ctx.player.openSession(args, cancelCheck);
+  if (res && res.code === 'PLAYER_CANCELLED') {
+    return { ok: false, stage: 'cancel', message: '已取消' };
+  }
   if (!res || res.ok !== true) {
     return { ok: false, message: (res && (res.error || res.code)) || '重开失败' };
   }
@@ -388,6 +430,7 @@ export async function readStatus(ctx) {
     screenOff: isScreenOff(raw),
     useWayland: !!raw.useWayland,
     ended: !!raw.ended,
-    audioOnly: !!raw.audioOnly
+    audioOnly: !!raw.audioOnly,
+    rate: num(raw.rate, 1) >= 1.5 ? 2 : 1
   };
 }
